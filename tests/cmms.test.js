@@ -27,7 +27,7 @@ function fixture(t, overrides = {}) {
       state.orders.push(order); if (state.failCreate) { state.failCreate = false; throw new Error('connection lost after commit'); }
       return Response.json(order);
     }
-    if (path === '/api/work-orders') return Response.json(state.orders);
+    if (path === '/api/work-orders') return Response.json(state.orders.map(({ attachments, ...o }) => o.id === 'mine' ? o : { ...o, attachments }));
     const match = path.match(/^\/api\/work-orders\/([^/]+)(\/attachments|\/status)?$/);
     if (match) {
       const order = state.orders.find(o => o.id === match[1]);
@@ -203,4 +203,17 @@ test('closing requires inspection checks and the CMMS long-duration explanation'
   assert.equal((await f.verify({ productionDowntimeReason: '' })).code, 200);
   assert.equal((await f.verify()).code, 409);
   assert.equal(f.state.verifications, 1);
+});
+
+test('card photos are filled from job details when the CMMS list omits attachments, and refetched only when a job changes', async t => {
+  const f = fixture(t), mine = { ...f.foreign('mine', 'machine-2'), requesterId: 'requester-account', status: 'resolved', updatedAt: '2026-11-30T01:00:00Z', attachments: [{ id: 'a', kind: 'issue', mimeType: 'image/png', url: '/uploads/work-orders/mine/a.png' }, { id: 'b', kind: 'after', mimeType: 'image/png', url: '/uploads/work-orders/mine/b.png' }, { id: 'doc', kind: 'issue', mimeType: 'application/pdf', url: '/uploads/work-orders/mine/doc.pdf' }] };
+  f.state.orders.push(mine);
+  const list = await f.call(); // the fixture list strips this job's attachments like the real CMMS
+  assert.equal(list.code, 200);
+  const details = () => f.state.calls.filter(c => new URL(c.url).pathname === '/api/work-orders/mine').length;
+  assert.deepEqual(list.body.orders.find(o => o.id === 'mine').photos, [{ id: 'a', kind: 'issue', originalName: undefined }, { id: 'b', kind: 'after', originalName: undefined }]);
+  assert.equal(details(), 1);
+  await f.call(); assert.equal(details(), 1, 'an unchanged job is not refetched');
+  mine.updatedAt = '2026-11-30T02:00:00Z'; await f.call(); assert.equal(details(), 2, 'a changed job is refetched');
+  assert.ok(!f.state.calls.some(c => /other-line|other-plant/.test(c.url)), 'jobs of other requesters are never fetched');
 });

@@ -72,7 +72,20 @@ export function createCmmsBridge({ db, config = cmmsConfig(), fetchImpl = fetch 
   async function detail(id, map) {
     const order = await upstream(`/work-orders/${encodeURIComponent(id)}`, { plant: map.plant });
     if (!belongs(order, map)) throw fail(403, 'This work order does not belong to the connected CMMS requester account.');
+    attachmentCache.set(order.id, { updatedAt: order.updatedAt, checkedAt: Date.now(), attachments: order.attachments || [] });
     return order;
+  }
+  // The CMMS list omits attachments, so card photos come from job details: cached per job, refetched when the job changes
+  // (active jobs also every 2 minutes, as a repair photo may be added without a status change), six requests at a time.
+  const attachmentCache = new Map();
+  let filling;
+  function fillAttachments(orders, map) {
+    const stale = o => { const c = attachmentCache.get(o.id); return !c || c.updatedAt !== o.updatedAt || (!['closed', 'cancelled'].includes(o.status) && Date.now() - c.checkedAt > 120000); };
+    if (!filling) {
+      const queue = orders.filter(o => !Array.isArray(o.attachments) && stale(o)).sort((a, b) => ['closed', 'cancelled'].includes(a.status) - ['closed', 'cancelled'].includes(b.status));
+      if (queue.length) filling = Promise.all(Array.from({ length: 6 }, async () => { for (let o; (o = queue.shift());) await detail(o.id, map).catch(() => {}); })).finally(() => { filling = null; });
+    }
+    return filling;
   }
   async function metadata(map) {
     const data = await upstream('/master-data', { plant: map.plant });
@@ -84,7 +97,11 @@ export function createCmmsBridge({ db, config = cmmsConfig(), fetchImpl = fetch 
       const account = await mapping(req);
       if (req.method === 'GET' && !req.params.id) {
         const [orders, masters] = await Promise.all([upstream('/work-orders', { plant: account.plant }), Promise.all(account.plants.map(plant => metadata({ plant })))]);
-        return res.json({ plants: account.plants, requesterName: account.requesterName, machines: masters.flatMap(m => m.machines), issueCategories: masters.flatMap(m => m.issueCategories), orders: orders.filter(o => belongs(o, account)).map(publicOrder), fetchedAt: new Date().toISOString() });
+        const mine = orders.filter(o => belongs(o, account)), ids = new Set(mine.map(o => o.id));
+        for (const id of attachmentCache.keys()) if (!ids.has(id)) attachmentCache.delete(id);
+        // Wait briefly so a first visit shows photos; anything slower appears on the next 15-second refresh.
+        let timer; await Promise.race([fillAttachments(mine, account), new Promise(resolve => { timer = setTimeout(resolve, 2500); })]); clearTimeout(timer);
+        return res.json({ plants: account.plants, requesterName: account.requesterName, machines: masters.flatMap(m => m.machines), issueCategories: masters.flatMap(m => m.issueCategories), orders: mine.map(o => publicOrder({ ...o, attachments: o.attachments ?? attachmentCache.get(o.id)?.attachments })), fetchedAt: new Date().toISOString() });
       }
       if (req.method === 'GET') {
         const order = await detail(req.params.id, account);

@@ -10,12 +10,16 @@ function Status({ status }) { return <span className={`cmms-status status-${stat
 function Place({ order }) { return <span className="cmms-place"><MapPin size={15}/><span>{[plantLabel(order.plantId), order.location, order.area].filter(Boolean).join(' · ')}</span></span>; }
 
 const photoUrl = (order, photo, line) => lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(photo.id)}`, line);
-// The card leads with the reported issue photo; a completed-repair photo sits beside it so the fix can be judged at a glance.
+// The card leads with the reported issue photos; completed-repair photos sit to their right so the fix can be judged at a glance.
+// Up to three photos show side by side (before and after both kept when present); the last one counts any others.
 function CardPhotos({ order }) {
-  const photos = order.photos || [], after = [...photos].reverse().find(p => p.kind === 'after'), before = photos.find(p => p.kind === 'issue') || photos.find(p => p !== after);
-  if (!before && !after) return <div className="cmms-card-media cmms-card-media-empty" aria-hidden="true"><Wrench size={44}/></div>;
-  const img = (p, label) => <figure><img src={photoUrl(order, p)} alt="" loading="lazy" decoding="async" onError={e => e.currentTarget.closest('figure').classList.add('failed')}/>{label && <figcaption>{label}</figcaption>}</figure>;
-  return <div className={`cmms-card-media ${before && after ? 'split' : ''}`}>{before && img(before, after ? 'Before' : '')}{after && img(after, 'After')}</div>;
+  const photos = order.photos || [], after = photos.filter(p => p.kind === 'after'), before = photos.filter(p => p.kind !== 'after');
+  if (!photos.length) return <div className="cmms-card-media cmms-card-media-empty" aria-hidden="true"><Wrench size={44}/></div>;
+  const afterShown = after.length ? Math.min(after.length, before.length ? 1 : 3) : 0, shown = [...before.slice(0, 3 - afterShown), ...after.slice(0, afterShown)], more = photos.length - shown.length;
+  return <div className="cmms-card-media" style={{ gridTemplateColumns: `repeat(${shown.length}, 1fr)` }}>{shown.map((p, i) => {
+    const label = before.length && after.length && (i === 0 ? 'Before' : p === after[0] ? 'After' : '');
+    return <figure key={p.id} className={p.kind === 'after' ? 'after' : ''}><img src={photoUrl(order, p)} alt="" loading="lazy" decoding="async" onError={e => e.currentTarget.closest('figure').classList.add('failed')}/>{label && <figcaption>{label}</figcaption>}{more > 0 && i === shown.length - 1 && <span className="cmms-card-more">+{more}</span>}</figure>;
+  })}</div>;
 }
 
 function RepairPhotos({ order, line, loading }) {
