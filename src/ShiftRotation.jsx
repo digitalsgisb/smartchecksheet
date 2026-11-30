@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, CalendarClock, Check, Loader2, Moon, Sun } from 'lucide-react';
 import { api } from './api.js';
 import { rotationDue } from '../shared/shiftRotationWeek.js';
+import { rotationTeams } from '../shared/productionGroups.js';
 import { shiftWorkingHours } from './shiftOvertime.js';
 
 const displayTime = value => new Date(value).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -14,14 +15,15 @@ export default function ShiftRotation({ groupId, rotation, canEdit, weekly = fal
   const [draft, setDraft] = useState(null), [error, setError] = useState(''), [confirmed, setConfirmed] = useState(null);
   // Whichever copy is newer: the page's last load or this card's last confirmed save.
   const latestCopy = confirmed && (!rotation || Date.parse(confirmed.updatedAt) >= Date.parse(rotation.updatedAt)) ? confirmed : rotation;
-  const saved = latestCopy || { dayTeam: 'A', dayOt: null, nightOt: null };
+  const teams = rotationTeams(groupId); // Port Klang A/B, Sendayan C/D
+  const saved = latestCopy || { dayTeam: teams[0], dayOt: null, nightOt: null };
   const [flash, setFlash] = useState(0), [swaps, setSwaps] = useState(0);
   const queue = useRef(Promise.resolve()), latest = useRef(0);
   // "Saved" shows for 2.5 s after the last save is confirmed.
   useEffect(() => { if (!flash) return; const timer = setTimeout(() => setFlash(0), 2500); return () => clearTimeout(timer); }, [flash]);
   // Drop the local change once the server's copy matches it.
   useEffect(() => { setDraft(old => old && !old.pending && old.dayTeam === saved.dayTeam && old.dayOt === saved.dayOt && old.nightOt === saved.nightOt ? null : old); }, [saved.dayTeam, saved.dayOt, saved.nightOt]);
-  const plan = draft || saved, nightTeam = plan.dayTeam === 'A' ? 'B' : 'A';
+  const plan = draft || saved, nightTeam = plan.dayTeam === teams[0] ? teams[1] : teams[0];
   // Hidden as soon as a save starts (optimistic); comes back only if that save fails.
   const due = weekly && canEdit && !draft && rotationDue(latestCopy);
 
@@ -48,10 +50,10 @@ export default function ShiftRotation({ groupId, rotation, canEdit, weekly = fal
     <div className="shift-rotation-head"><div><h2>{title}</h2><p>Plan for this division. Operators still choose on the checksheet and see a small warning if it differs.</p></div>
       {/* The status chip always keeps its place (only fades), so the Swap button never jumps. */}
       <div className="shift-rotation-actions"><span className={`rotation-status ${draft?.pending ? 'saving' : flash ? 'saved' : 'idle'}`} role="status" aria-live="polite">{draft?.pending ? <><Loader2 size={16} aria-hidden="true"/>Saving…</> : <><Check size={16} aria-hidden="true" key={flash}/>Saved</>}</span>
-      {canEdit && <button type="button" className="btn secondary rotation-swap" onClick={() => { setSwaps(n => n + 1); save({ dayTeam: nightTeam }); }}><ArrowLeftRight size={18} key={swaps} className={swaps ? 'spin' : ''}/>Swap A / B</button>}</div></div>
+      {canEdit && <button type="button" className="btn secondary rotation-swap" onClick={() => { setSwaps(n => n + 1); save({ dayTeam: nightTeam }); }}><ArrowLeftRight size={18} key={swaps} className={swaps ? 'spin' : ''}/>Swap {teams.join(' / ')}</button>}</div></div>
     {due && <div className="rotation-due"><CalendarClock size={22} aria-hidden="true"/><div><strong>{latestCopy ? 'Confirm this week’s shift plan' : 'Set this week’s shift plan'}</strong><span>Check the teams and OT below. Swap or change OT if needed.</span></div><button type="button" className="btn primary" onClick={() => save({})}><Check size={18}/>{latestCopy ? 'Plan is correct' : 'Save this plan'}</button></div>}
     <div className="shift-rotation-grid">{shift('Day', plan.dayTeam, 'dayOt', Sun, 0)}{shift('Night', nightTeam, 'nightOt', Moon, 1)}</div>
     {error && <div className="connection-banner" role="alert">{error}</div>}
-    <small className="executive-label">{latestCopy ? `Last changed by ${latestCopy.updatedBy} · ${displayTime(latestCopy.updatedAt)}` : 'Not set yet. Showing Team A on Day until an executive saves a plan.'}</small>
+    <small className="executive-label">{latestCopy ? `Last changed by ${latestCopy.updatedBy} · ${displayTime(latestCopy.updatedAt)}` : `Not set yet. Showing Team ${teams[0]} on Day until an executive saves a plan.`}</small>
   </section>;
 }

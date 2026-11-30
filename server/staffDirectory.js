@@ -1,4 +1,4 @@
-import { productionGroups, productionGroup } from '../shared/productionGroups.js';
+import { productionGroups, productionGroup, siteTeams } from '../shared/productionGroups.js';
 import { attendanceSection } from './attendance.js';
 
 // Production staff list. Smart Attendance stores the records (face scans are tied to its IDs); this is the only place they are edited.
@@ -8,7 +8,7 @@ import { attendanceSection } from './attendance.js';
 export const staffRoles = ['SUPERVISOR', 'LEADER', 'OPERATOR'];
 // Roles saved before Operator existed read as Operator; an old Quality role reads as no role.
 export const staffRole = role => ['FORMING', 'WATERJET', 'ASSEMBLY'].includes(role) ? 'OPERATOR' : role === 'QUALITY' ? '' : role || '';
-export const plantTeams = site => site === 'Sendayan' ? ['C', 'D', 'N'] : ['A', 'B', 'N'];
+export const plantTeams = siteTeams;
 // Only leaders pick extra lines; supervisors cover every line in their division and site automatically.
 const covering = ['LEADER'];
 const clean = value => String(value || '').trim().toUpperCase();

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { productionGroups, productionGroup } from '../shared/productionGroups.js';
+import { productionGroups, productionGroup, rotationTeams, siteTeams } from '../shared/productionGroups.js';
 import { createAttendanceSource, summarizeAttendance, attendanceSection, isSupervisor } from './attendance.js';
 import { malaysiaDate, requireText } from './domain.js';
 
@@ -23,10 +23,11 @@ function dateWindow(date) {
 }
 // Shift rotation plan for one division and site: which team works Day (the other works Night) and the planned OT for each.
 // It is a plan only. Operators still choose shift and OT; the form shows a small warning when their choice differs.
+// day_team is stored as the slot 'A' (first team) or 'B' (second team) of the site: Port Klang A/B, Sendayan C/D.
 export function shiftRotation(db, groupId) {
   const row = groupId ? db.prepare('SELECT * FROM shift_rotations WHERE group_id=?').get(groupId) : null;
-  const ot = value => value === null || value === undefined ? null : Boolean(value);
-  return row ? { groupId, dayTeam: row.day_team, nightTeam: row.day_team === 'A' ? 'B' : 'A', dayOt: ot(row.day_ot), nightOt: ot(row.night_ot), updatedBy: row.updated_by, updatedAt: row.updated_at } : null;
+  const ot = value => value === null || value === undefined ? null : Boolean(value), [first, second] = rotationTeams(groupId);
+  return row ? { groupId, dayTeam: row.day_team === 'A' ? first : second, nightTeam: row.day_team === 'A' ? second : first, dayOt: ot(row.day_ot), nightOt: ot(row.night_ot), updatedBy: row.updated_by, updatedAt: row.updated_at } : null;
 }
 export function createExecutiveWorkspace({ db, lines, attendance, snapshot, onChange = () => {}, fetcher = fetch, teams = async () => [] }) {
   const source = createAttendanceSource(attendance, fetcher);
@@ -161,9 +162,12 @@ export function createExecutiveWorkspace({ db, lines, attendance, snapshot, onCh
     shiftTeams: handler(async (req, res, user) => {
       if (!['executive', 'developer'].includes(user.role)) throw fail(403, 'Only an executive or developer can change shift or line.');
       const changes = req.body?.changes, targets = new Map(lineTargets().map(target => [target.id, target]));
-      if (!Array.isArray(changes) || !changes.length || changes.length > 500 || changes.some(c => typeof c?.employeeId !== 'string' || !c.employeeId || c.employeeId.length > 100 || (c.team === undefined && c.group === undefined) || (c.team !== undefined && !['A', 'B', 'N', ''].includes(c.team)) || (c.group !== undefined && !targets.has(c.group))) || new Set(changes.map(c => c.employeeId)).size !== changes.length) throw fail(400, 'Choose shift A, B or N, or a valid line, for each employee.');
-      const allowed = new Set((await people(user)).employees.map(person => person.id));
+      if (!Array.isArray(changes) || !changes.length || changes.length > 500 || changes.some(c => typeof c?.employeeId !== 'string' || !c.employeeId || c.employeeId.length > 100 || (c.team === undefined && c.group === undefined) || (c.team !== undefined && !['A', 'B', 'C', 'D', 'N', ''].includes(c.team)) || (c.group !== undefined && !targets.has(c.group))) || new Set(changes.map(c => c.employeeId)).size !== changes.length) throw fail(400, 'Choose a shift, or a valid line, for each employee.');
+      const allowed = new Map((await people(user)).employees.map(person => [person.id, person]));
       if (changes.some(c => !allowed.has(c.employeeId))) throw fail(403, 'An employee is outside your production group.');
+      // Port Klang staff are A/B/N, Sendayan staff C/D/N.
+      const wrong = changes.find(c => c.team && !siteTeams(allowed.get(c.employeeId).productionGroup?.site).includes(c.team));
+      if (wrong) throw fail(400, `Choose shift ${siteTeams(allowed.get(wrong.employeeId).productionGroup?.site).join(', ')} for ${allowed.get(wrong.employeeId).name}.`);
       const body = { changed_by: user.name, changes: changes.map(c => ({ id: c.employeeId, ...(c.team !== undefined ? { team: c.team } : {}), ...(c.group !== undefined ? targets.get(c.group).fields : {}) })) };
       let response;
       try { response = await fetcher(`${attendance.url}/api/integrations/employees`, { method: 'PUT', headers: { Authorization: `Bearer ${attendance.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000), redirect: 'error', cache: 'no-store' }); }
@@ -177,9 +181,10 @@ export function createExecutiveWorkspace({ db, lines, attendance, snapshot, onCh
       if (!['executive', 'developer'].includes(user.role)) throw fail(403, 'Only an executive or developer can change the shift rotation.');
       const p = req.body || {};
       if (!productionGroup(p.groupId) || (user.role === 'executive' && user.executiveGroup !== p.groupId)) throw fail(403, 'Choose your own division and site.');
-      if (!['A', 'B'].includes(p.dayTeam) || ![true, false, null].includes(p.dayOt) || ![true, false, null].includes(p.nightOt)) throw fail(400, 'Choose which team works Day, and OT or no OT for each shift.');
+      const teams = rotationTeams(p.groupId);
+      if (!teams.includes(p.dayTeam) || ![true, false, null].includes(p.dayOt) || ![true, false, null].includes(p.nightOt)) throw fail(400, 'Choose which team works Day, and OT or no OT for each shift.');
       const ot = value => value === null ? null : value ? 1 : 0;
-      db.prepare('INSERT INTO shift_rotations VALUES(?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET day_team=excluded.day_team,day_ot=excluded.day_ot,night_ot=excluded.night_ot,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(p.groupId, p.dayTeam, ot(p.dayOt), ot(p.nightOt), user.name, new Date().toISOString());
+      db.prepare('INSERT INTO shift_rotations VALUES(?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET day_team=excluded.day_team,day_ot=excluded.day_ot,night_ot=excluded.night_ot,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(p.groupId, p.dayTeam === teams[0] ? 'A' : 'B', ot(p.dayOt), ot(p.nightOt), user.name, new Date().toISOString());
       onChange(); res.json({ ok: true, rotation: shiftRotation(db, p.groupId) });
     }),
     // For the operator shift form: this line's rotation plan and the Attendance team of each employee, for warnings only.

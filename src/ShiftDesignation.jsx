@@ -3,15 +3,20 @@ import { Search } from 'lucide-react';
 import { api } from './api.js';
 import { useFlip } from './ui.jsx';
 import SmoothSelect from './SmoothSelect.jsx';
+import { siteTeams } from '../shared/productionGroups.js';
 
-const SHIFTS = [['A', 'Shift A'], ['B', 'Shift B'], ['N', 'Normal (N)']];
-const shiftLabel = team => SHIFTS.find(([value]) => value === team)?.[1] || (team ? `Team ${team}` : 'Not set');
+// Port Klang staff are A/B/N, Sendayan staff C/D/N.
+const ALL = ['A', 'B', 'C', 'D', 'N'], title = team => team === 'N' ? 'Normal (N)' : `Shift ${team}`;
+const shiftLabel = team => ALL.includes(team) ? title(team) : team ? `Team ${team}` : 'Not set';
+const teamsOf = p => siteTeams(p.productionGroup?.site);
 
-// Shift (A/B/N) and line for each person, one table per line (like the paper attendance sheet).
+// Shift (A/B/N at Port Klang, C/D/N at Sendayan) and line for each person, one table per line (like the paper attendance sheet).
 // Both are saved in Smart Attendance. Changes show at once; a failed save puts the old value back.
 // With `supervisors`, the same panel lists only supervisors (SPV): shift only, no line, in its own section.
 export default function ShiftDesignation({ people: everyone, canEdit, lineOptions = [], onSaved = () => {}, supervisors: spvMode = false }) {
   const people = everyone.filter(p => !!p.supervisor === spvMode);
+  // Shifts used by the people shown (one site's letters, or both if a developer sees several sites).
+  const SHIFTS = ALL.filter(team => (people.length ? people : [{}]).some(p => teamsOf(p).includes(team))).map(team => [team, title(team)]);
   const flip = useFlip();
   const [overrides, setOverrides] = useState({}); // id -> { team?, group?, pending }
   const [selected, setSelected] = useState(() => new Set());
@@ -69,14 +74,15 @@ export default function ShiftDesignation({ people: everyone, canEdit, lineOption
   function bulk(change) { apply([...selected].filter(id => !('group' in change) || !people.find(p => p.id === id)?.supervisor), change); setSelected(new Set()); }
   function pick(ids, on) { setSelected(old => { const next = new Set(old); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }); }
 
+  const letters = SHIFTS.map(([team]) => team).join(', ').replace(/, (\w)$/, ' or $1');
   const term = search.trim().toLowerCase();
   const shown = people.filter(p => {
     const team = teamOf(p);
-    return (filter === 'ALL' || (filter === 'NONE' ? !['A', 'B', 'N'].includes(team) : team === filter)) && `${p.id} ${p.name} ${p.line} ${p.position || ''} ${groupLabel(groupOf(p))}`.toLowerCase().includes(term);
+    return (filter === 'ALL' || (filter === 'NONE' ? !ALL.includes(team) : team === filter)) && `${p.id} ${p.name} ${p.line} ${p.position || ''} ${groupLabel(groupOf(p))}`.toLowerCase().includes(term);
   });
   const order = lineOptions.map(o => o.id);
   const groups = spvMode ? [] : [...new Set(shown.map(groupOf))].sort((a, b) => ((order.indexOf(a) + 1) || 999) - ((order.indexOf(b) + 1) || 999)).map(id => [id, shown.filter(p => groupOf(p) === id).sort((a, b) => a.name.localeCompare(b.name))]);
-  const count = team => people.filter(p => team === null ? !['A', 'B', 'N'].includes(teamOf(p)) : teamOf(p) === team).length;
+  const count = team => people.filter(p => team === null ? !ALL.includes(teamOf(p)) : teamOf(p) === team).length;
   const lineSelect = (value, onChange, label, placeholder = 'Choose line…') => <SmoothSelect className="shift-designation-pick" required={false} ariaLabel={label} placeholder={placeholder} items={lineOptions.map(o => ({ value: o.id, label: `${o.label}${plants && o.plant ? ` · ${o.plant}` : ''}` }))} value={value} onChange={onChange}/>;
 
   const table = (key, label, list, spv) => {
@@ -93,7 +99,7 @@ export default function ShiftDesignation({ people: everyone, canEdit, lineOption
             <td>{spv ? p.position || 'Supervisor' : canEdit ? lineSelect(groupOf(p), group => group !== groupOf(p) && apply([p.id], { group }), `Line for ${p.name}`) : label}</td>
             <td className={p.status === 'IN' ? 'shift-designation-in' : 'shift-designation-out'}>{p.status === 'IN' ? 'Present' : 'Absent'}</td>
             <td>{canEdit
-              ? <div className="shift-designation-choice" role="group" aria-label={`Shift for ${p.name}`}>{SHIFTS.map(([value, title]) => <button key={value} type="button" title={title} aria-pressed={team === value} onClick={() => toggle(p, value)}>{value}</button>)}</div>
+              ? <div className="shift-designation-choice" role="group" aria-label={`Shift for ${p.name}`}>{SHIFTS.filter(([value]) => teamsOf(p).includes(value)).map(([value, title]) => <button key={value} type="button" title={title} aria-pressed={team === value} onClick={() => toggle(p, value)}>{value}</button>)}</div>
               : shiftLabel(team)}</td>
           </tr>;
         })}</tbody>
@@ -102,11 +108,11 @@ export default function ShiftDesignation({ people: everyone, canEdit, lineOption
   };
 
   return <section ref={flip} className={`panel shift-designation${spvMode ? ' shift-designation-spv' : ''}`} data-update-blocked={pending}>
-    <div className="section-head"><div><h2>{spvMode ? 'Supervisor shift (SPV)' : 'Shift and line'}</h2><p>{spvMode ? (canEdit ? 'Tap A, B or N for each supervisor. Saved straight into Smart Attendance.' : 'Shift for each supervisor, from Smart Attendance.') : canEdit ? 'Tap A, B or N (normal hours) and pick the line. Saved straight into Smart Attendance. Tick several people to change them together.' : 'Shift and line for each person, from Smart Attendance. Only an executive or developer can change them.'}</p></div></div>
+    <div className="section-head"><div><h2>{spvMode ? 'Supervisor shift (SPV)' : 'Shift and line'}</h2><p>{spvMode ? (canEdit ? `Tap ${letters} for each supervisor. Saved straight into Smart Attendance.` : 'Shift for each supervisor, from Smart Attendance.') : canEdit ? `Tap ${letters} (normal hours) and pick the line. Saved straight into Smart Attendance. Tick several people to change them together.` : 'Shift and line for each person, from Smart Attendance. Only an executive or developer can change them.'}</p></div></div>
     <div className="shift-designation-summary">{[...SHIFTS, [null, 'Not set']].map(([team, label]) => <span key={label}><strong>{count(team)}</strong>{label}</span>)}</div>
     <div className="shift-designation-tools">
       <label className="shift-designation-search"><Search size={18}/><input aria-label="Search employees" placeholder="Search name or employee no.…" value={search} onChange={e => setSearch(e.target.value)}/></label>
-      <div className="shift-designation-filter" role="group" aria-label="Show">{[['ALL', 'Everyone'], ['NONE', 'Not set'], ['A', 'A'], ['B', 'B'], ['N', 'N']].map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
+      <div className="shift-designation-filter" role="group" aria-label="Show">{[['ALL', 'Everyone'], ['NONE', 'Not set'], ...SHIFTS.map(([team]) => [team, team])].map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
     </div>
     {error && <div className="connection-banner" role="alert">{error}</div>}
     {canEdit && selected.size > 0 && <div className="shift-designation-bulk" role="region" aria-label="Selected employees">

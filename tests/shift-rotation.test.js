@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore } from '../server/store.js';
-import { createExecutiveWorkspace } from '../server/executive.js';
+import { createExecutiveWorkspace, shiftRotation } from '../server/executive.js';
 
 function response() { return { code: 200, status(n) { this.code = n; return this; }, json(body) { this.body = body; return this; } }; }
 
@@ -27,7 +27,11 @@ test('executives set the Day/Night rotation and OT plan for their own division; 
   assert.deepEqual([current.rotation.dayTeam, current.rotation.nightTeam, current.rotation.dayOt, current.rotation.nightOt, current.rotation.updatedBy], ['B', 'A', true, null, 'Exec']);
   assert.deepEqual(current.teams, { 1: 'A', 2: 'B' });
   // A developer may set any division.
-  assert.equal((await call({ role: 'developer', name: 'Dev', lines: ['ABB2'] }, { groupId: 'conversion-sendayan', dayTeam: 'A', dayOt: false, nightOt: false })).code, 200);
+  // Sendayan rotates teams C/D, not A/B.
+  const dev = { role: 'developer', name: 'Dev', lines: ['ABB2'] };
+  assert.equal((await call(dev, { groupId: 'conversion-sendayan', dayTeam: 'A', dayOt: false, nightOt: false })).code, 400);
+  assert.equal((await call(dev, { groupId: 'conversion-sendayan', dayTeam: 'D', dayOt: false, nightOt: false })).code, 200);
+  assert.deepEqual([shiftRotation(db, 'conversion-sendayan').dayTeam, shiftRotation(db, 'conversion-sendayan').nightTeam], ['D', 'C']);
   const list = response(); await workspace.list({ user: exec, query: {} }, list);
   assert.equal(list.body.rotations['conversion-port-klang'].dayTeam, 'B');
   assert.deepEqual(Object.keys(list.body.rotations), ['conversion-port-klang']);
