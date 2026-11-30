@@ -22,6 +22,7 @@ export default defineConfig({
     },
     workbox: {
       clientsClaim: true,
+      importScripts: ['push-sw.js'], // phone reminders (public/push-sw.js)
       globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       navigateFallbackDenylist: [/^\/api\//],
       // Only the app shell is cached. Production records and credentials stay network-only.

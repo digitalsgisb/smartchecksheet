@@ -326,7 +326,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
       if (kind === 'end') throw new Error('Python owns production shift endings.');
       if (['reject', 'condition', 'adjust'].includes(kind) && !config.ingestToken) throw new Error('Configure this line durable-event receiver first.');
       const id = randomUUID(); publishCommand(id, kind, p, actor);
-      return { pending: true, commandId: id, message: 'Sent to ' + line + '. Waiting for Python confirmation.' };
+      return { pending: true, commandId: id, message: 'Sent to ' + line + '. Waiting for the line to confirm.' };
     },
     report(id) { return db.prepare('SELECT snapshot FROM reports WHERE id=? AND line=?').get(id, line); },
     henkatenEdited(entry, actor) { if (applyHenkatenEdit(state, entry)) commit(`Henkaten ${entry.status === 'void' ? 'voided' : 'edited'}: ${entry.category}`, actor); },

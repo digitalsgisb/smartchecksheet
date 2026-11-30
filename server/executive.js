@@ -183,11 +183,13 @@ export function createExecutiveWorkspace({ db, lines, attendance, snapshot, onCh
       onChange(); res.json({ ok: true, rotation: shiftRotation(db, p.groupId) });
     }),
     // For the operator shift form: this line's rotation plan and the Attendance team of each employee, for warnings only.
+    // Also used by the Overview's weekly rotation card: `canEdit` mirrors the rule in `rotation` below.
     async plan(req, res) {
-      const groupId = lineGroupMap(db)[req.line], rotation = shiftRotation(db, groupId);
+      const groupId = lineGroupMap(db)[req.line], rotation = shiftRotation(db, groupId), user = req.user || {};
+      const canEdit = !!productionGroup(groupId) && (user.role === 'developer' || user.role === 'executive' && user.executiveGroup === groupId);
       let people = {};
       if (rotation) { try { people = Object.fromEntries((await teams(req.line)).map(person => [person.id, person.team || ''])); } catch { people = {}; } }
-      res.json({ rotation, group: productionGroup(groupId)?.label || null, teams: people });
+      res.json({ rotation, groupId: productionGroup(groupId) ? groupId : null, canEdit, group: productionGroup(groupId)?.label || null, teams: people });
     },
     remove: handler(async (req, res, user) => {
       const row = db.prepare('SELECT * FROM shift_assignments WHERE id=?').get(req.params.id);

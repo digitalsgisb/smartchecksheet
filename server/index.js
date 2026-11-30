@@ -22,6 +22,7 @@ import { createLineRegistry } from './lineRegistry.js';
 import { createStaffDirectory } from './staffDirectory.js';
 import { createStaffLists } from './staffLists.js';
 import { createExecutiveWorkspace, executiveUser, attendanceProductionGroup, lineGroupMap } from './executive.js';
+import { createPush } from './push.js';
 import { createModelSettings } from './models.js';
 import { createLineLists } from './lineLists.js';
 import { createDriveBackup } from './driveBackup.js';
@@ -333,6 +334,14 @@ app.post('/api/executive/assignments', authenticate, executive.save);
 app.delete('/api/executive/assignments/:id', authenticate, executive.remove);
 app.put('/api/executive/shift-teams', authenticate, executive.shiftTeams);
 app.put('/api/executive/rotation', authenticate, executive.rotation);
+// Phone reminders (Web Push), executive accounts and above. The weekly check runs every 5 minutes; failures never stop the server.
+const push = createPush({ db });
+app.get('/api/push/key', authenticate, push.routes.key);
+app.post('/api/push/subscribe', authenticate, push.routes.subscribe);
+app.delete('/api/push/subscribe', authenticate, push.routes.unsubscribe);
+app.post('/api/push/test', authenticate, (req, res, next) => push.routes.test(req, res).catch(next));
+const pushTimer = setInterval(() => push.weeklyReminders().catch(error => console.error('Push reminder failed:', error.message)), 5 * 60000);
+pushTimer.unref?.();
 app.get('/api/shift-plan', authenticate, lineAccess, executive.plan);
 app.get('/api/admin/model-scripts', authenticate, modelSettings.list);
 app.patch('/api/admin/model-scripts/:line', authenticate, modelSettings.save);
@@ -515,5 +524,5 @@ const dist = resolve('dist');
 if (existsSync(dist)) { app.use(express.static(dist, { maxAge: '1h', setHeaders: (res, path) => { if (path.endsWith('sw.js') || path.endsWith('index.html') || path.endsWith('app-version.json')) res.setHeader('Cache-Control', 'no-cache'); } })); app.get('/{*path}', (req, res) => { if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Endpoint not found.' }); res.sendFile(resolve(dist, 'index.html')); }); }
 app.use((error, _req, res, _next) => { console.error(error.message); res.status(400).json({ error: 'Invalid request.' }); });
 const server = app.listen(Number(process.env.PORT || 3700), process.env.HOST || '127.0.0.1', () => console.log(`Production Digital (${mode}) on http://${process.env.HOST || '127.0.0.1'}:${process.env.PORT || 3700}`));
-function shutdown() { clearInterval(interval); for (const [res] of listeners.entries()) listeners.drop(res); for (const workspace of liveWorkspaces.values()) workspace.close(); server.close(() => { db.close(); process.exit(0); }); }
+function shutdown() { clearInterval(interval); clearInterval(pushTimer); for (const [res] of listeners.entries()) listeners.drop(res); for (const workspace of liveWorkspaces.values()) workspace.close(); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

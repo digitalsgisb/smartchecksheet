@@ -573,3 +573,44 @@ body:has(.shift-gate) .shift-end-notice { display:none; }
 /* Unavailable buttons look empty (dashed outline, no fill) instead of a faded fill that reads like a loading bar. */
 :is(.reference-checksheet,.entry-modal) :is(.operator-task,.btn.primary):disabled { opacity:1; background:transparent; color:var(--text-3); border:2px dashed var(--line-strong); box-shadow:none; cursor:not-allowed; }
 :is(.reference-checksheet,.entry-modal) :is(.operator-task,.btn.primary):disabled svg { color:var(--text-3); }
+
+/* Shift request status: one toast that keeps loading until the line confirms, then blurs from spinner to check. */
+.toast.shift-sync { gap:14px; padding:12px 16px 12px 12px; min-width:min(300px,calc(100vw - 32px)); transition:border-color var(--dur-3) var(--ease-out); }
+.toast.shift-sync>svg { animation:none; }
+.toast.shift-sync>.shift-sync-icon { display:grid; place-items:center; flex:none; width:44px; height:44px; border-radius:50%; background:var(--accent-soft); color:var(--accent); transition:background-color var(--dur-3) var(--ease-out),color var(--dur-3) var(--ease-out); }
+.shift-sync-icon swap-item[data-state=in] { animation-duration:420ms; }
+.shift-sync-text { flex:1; display:block; min-width:0; }
+.shift-sync-text swap-box { display:grid; justify-items:start; }
+.shift-sync-text swap-item { flex-direction:column; align-items:flex-start; gap:2px; text-align:left; }
+.shift-sync-text b { font-size:var(--text-m,17px); font-weight:750; color:var(--text); }
+.shift-sync-text small { font-size:var(--text-s); color:var(--text-2); }
+.toast.sync-slow>.shift-sync-icon { background:var(--warn-soft,var(--accent-soft)); color:var(--warn,var(--accent)); }
+.sync-success,.sync-scheduled { border-color:var(--ok) !important; }
+.toast.sync-success>.shift-sync-icon,.toast.sync-scheduled>.shift-sync-icon { background:var(--ok-soft); color:var(--ok); animation:ds-pulse-ok 800ms var(--ease-out) 120ms; }
+.sync-failed { border-color:var(--danger) !important; }
+.toast.sync-failed>.shift-sync-icon { background:var(--danger-soft); color:var(--danger); animation:ds-shake var(--dur-3) var(--ease-out); }
+.shift-sync ~ .toast { bottom:calc(96px + env(safe-area-inset-bottom)); }
+body:has(.shift-gate) .shift-sync { display:none; }
+.shift-gate-icon swap-box { display:grid; }
+.gate-slow .shift-gate-icon { background:var(--warn-soft,var(--accent-soft)); color:var(--warn,var(--accent)); }
+.gate-success .shift-gate-icon swap-item[data-state=in],.gate-failed .shift-gate-icon swap-item[data-state=in] { animation-duration:420ms; }
+@media (prefers-reduced-motion: reduce) { .shift-sync-icon,.shift-sync-icon swap-item { animation:none !important; } }
+
+/* Phone bottom bar for executive accounts and above. Hidden on wider screens (the sidebar is there).
+   Its height includes the safe-area inset, so it clears the iPhone home indicator and rounded corners. */
+.mobile-tabs { display:none; }
+@media (max-width:760px) {
+  .has-tabbar { --tabbar:calc(64px + env(safe-area-inset-bottom)); }
+  .has-tabbar .mobile-tabs { position:fixed; z-index:60; left:0; right:0; bottom:0; display:grid; grid-auto-flow:column; grid-auto-columns:1fr;
+    padding:6px max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+    background:color-mix(in srgb, var(--surface-1) 94%, transparent); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); border-top:1px solid var(--line-strong); }
+  .mobile-tabs button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:56px; border:0; border-radius:14px; background:none; color:var(--text-3); font:inherit; font-size:12px; font-weight:650; -webkit-tap-highlight-color:transparent; transition:color var(--dur-2) var(--ease-out),background-color var(--dur-2) var(--ease-out); }
+  .mobile-tabs button[aria-current=page] { color:var(--accent); background:var(--accent-soft); }
+  .mobile-tabs button:active { transform:scale(.96); }
+  .mobile-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .has-tabbar .main-content { padding-bottom:calc(var(--tabbar) + 24px); }
+  .has-tabbar .toast { bottom:calc(var(--tabbar) + 12px); }
+  .has-tabbar .shift-sync ~ .toast { bottom:calc(var(--tabbar) + 88px); }
+  .has-tabbar .shift-end-notice { bottom:calc(var(--tabbar) + 12px); }
+}
+@media (max-width:760px) and (prefers-reduced-motion:reduce) { .mobile-tabs button:active { transform:none; } }

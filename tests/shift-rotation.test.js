@@ -13,7 +13,10 @@ test('executives set the Day/Night rotation and OT plan for their own division; 
   const call = async (user, body) => { const res = response(); await workspace.rotation({ user, body }, res); return res; };
   const plan = async () => { const res = response(); await workspace.plan({ line: 'ABB2' }, res); return res.body; };
 
-  assert.deepEqual(await plan(), { rotation: null, group: 'Conversion · Port Klang', teams: {} });
+  assert.deepEqual(await plan(), { rotation: null, groupId: 'conversion-port-klang', canEdit: false, group: 'Conversion · Port Klang', teams: {} });
+  // The Overview card: only this division's executive (or a developer) may edit it.
+  const planAs = async user => { const res = response(); await workspace.plan({ line: 'ABB2', user }, res); return res.body.canEdit; };
+  assert.deepEqual([await planAs(exec), await planAs({ role: 'executive', executiveGroup: 'other' }), await planAs({ role: 'developer' }), await planAs({ role: 'operator' })], [true, false, true, false]);
   for (const role of ['operator', 'management', 'display']) assert.equal((await call({ ...exec, role }, { groupId: 'conversion-port-klang', dayTeam: 'A', dayOt: true, nightOt: false })).code, 403);
   assert.equal((await call(exec, { groupId: 'conversion-sendayan', dayTeam: 'A', dayOt: true, nightOt: false })).code, 403);
   assert.equal((await call(exec, { groupId: 'conversion-port-klang', dayTeam: 'C', dayOt: true, nightOt: false })).code, 400);
