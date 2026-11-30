@@ -1,0 +1,23 @@
+/* Verify reminder: a small teal glass card under the header, with a bar that runs down over the 5 seconds it stays. */
+.verify-reminder{position:fixed;z-index:120;top:calc(92px + env(safe-area-inset-top));right:24px;width:min(360px,calc(100vw - 32px));display:flex;align-items:stretch;overflow:hidden;border-radius:18px;color:#fff;
+  background:linear-gradient(150deg,#0f8f84e6,#0a4f4ae6);backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+  border:1px solid #7ff0dc55;box-shadow:inset 0 1px 0 #ffffff4d,0 18px 40px #0009;animation:verify-reminder-in .35s cubic-bezier(.22,1,.36,1)}
+.verify-reminder.closing{animation:verify-reminder-out .22s ease-in forwards}
+.verify-reminder-body{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:14px 4px 16px 14px;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+.verify-reminder-thumb{flex-shrink:0;width:58px;height:58px;display:grid;place-items:center;border-radius:12px;overflow:hidden;background:#ffffff1f;border:1px solid #ffffff38}
+.verify-reminder-thumb img{width:100%;height:100%;object-fit:cover}
+.verify-reminder-text{min-width:0;display:flex;flex-direction:column;gap:3px}
+.verify-reminder-text strong{font-size:17px;line-height:1.25}
+.verify-reminder-text small{font-size:13px;color:#ffffffd9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.verify-reminder-text em{font-style:normal;font-size:12px;font-weight:700;color:#b8fff1}
+.verify-reminder-close{flex-shrink:0;width:48px;border:0;background:none;color:#ffffffc0;display:grid;place-items:center;cursor:pointer}
+.verify-reminder-close:hover{color:#fff}
+.verify-reminder :is(button):focus-visible{outline:2px solid #fff;outline-offset:-4px;border-radius:12px}
+.verify-reminder-timer{position:absolute;left:0;right:0;bottom:0;height:3px;background:#b8fff1;transform-origin:left;animation:verify-reminder-timer var(--show-for) linear forwards}
+@keyframes verify-reminder-in{from{opacity:0;transform:translateY(-12px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes verify-reminder-out{to{opacity:0;transform:translateY(-8px) scale(.98)}}
+@keyframes verify-reminder-timer{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media(max-width:600px){.verify-reminder{top:auto;bottom:calc(84px + env(safe-area-inset-bottom));right:16px;left:16px;width:auto;animation-name:verify-reminder-up}.verify-reminder.closing{animation-name:verify-reminder-down}}
+@keyframes verify-reminder-up{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes verify-reminder-down{to{opacity:0;transform:translateY(10px) scale(.98)}}
+@media(prefers-reduced-motion:reduce){.verify-reminder,.verify-reminder.closing{animation:none}.verify-reminder-timer{animation-name:none;transform:scaleX(.5)}}

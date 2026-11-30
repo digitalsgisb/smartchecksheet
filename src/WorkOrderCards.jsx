@@ -30,7 +30,7 @@ function RepairPhotos({ order, line, loading }) {
 }
 
 export function WorkOrderBoard({ data, busy, onRefresh, onOpen }) {
-  const [view, setView] = useState('active'), [search, setSearch] = useState(''), [plant, setPlant] = useState(''), [location, setLocation] = useState(''), [status, setStatus] = useState('');
+  const [view, setView] = useState(() => { try { const v = sessionStorage.getItem('work-orders-view'); sessionStorage.removeItem('work-orders-view'); return v === 'verify' ? v : 'active'; } catch { return 'active'; } }), [search, setSearch] = useState(''), [plant, setPlant] = useState(''), [location, setLocation] = useState(''), [status, setStatus] = useState('');
   const all = data?.orders || [];
   const orders = filterOrders(all, { view, search, plant, location, status });
   const locations = [...new Set(all.filter(o => !plant || o.plantId === plant).map(o => o.location).filter(Boolean))].sort();
