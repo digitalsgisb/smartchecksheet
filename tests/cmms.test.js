@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { cmmsConfig, createCmmsBridge } from '../server/cmms.js';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
-function response() { return { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, type(type) { this.mime = type; return this; }, send(body) { this.body = body; return this; } }; }
+function response() { return { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, type(type) { this.mime = type; return this; }, set(key, value) { (this.headers ||= {})[key] = value; return this; }, send(body) { this.body = body; return this; } }; }
 function fixture(t, overrides = {}) {
   const db = new DatabaseSync(':memory:'); t.after(() => db.close());
   const state = { creates: 0, uploads: 0, verifications: 0, logins: 0, calls: [], orders: [], failCreate: false, failUpload: false, role: 'requester', plantAccess: 'port-klang', tokenExpired: false, ...overrides };
@@ -155,7 +155,7 @@ test('CMMS connection rejects privileged accounts and refreshes an expired sessi
 });
 test('photos require authorized line details and cannot redirect to an external host', async t => {
   const f = fixture(t), body = f.body(); const created = await f.call({ method: 'POST', body }); const id = created.body.order.id;
-  const image = await f.call({ params: { id, photoId: 'photo-1' } }); assert.equal(image.code, 200); assert.equal(image.mime, 'image/png'); assert.ok(Buffer.isBuffer(image.body));
+  const image = await f.call({ params: { id, photoId: 'photo-1' } }); assert.equal(image.code, 200); assert.equal(image.mime, 'image/png'); assert.ok(Buffer.isBuffer(image.body)); assert.match(image.headers['Cache-Control'], /^private/);
   const order = f.state.orders.find(o => o.id === id); order.attachments[0].url = 'https://outside.test/photo.png';
   assert.equal((await f.call({ params: { id, photoId: 'photo-1' } })).code, 404);
   assert.equal((await f.call({ params: { id: 'other-line', photoId: 'photo-1' } })).code, 403);

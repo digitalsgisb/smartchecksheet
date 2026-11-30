@@ -9,6 +9,15 @@ const statusClass = status => Object.hasOwn(statuses, status) ? status : 'unknow
 function Status({ status }) { return <span className={`cmms-status status-${statusClass(status)}`}><i/>{statuses[status] || status}</span>; }
 function Place({ order }) { return <span className="cmms-place"><MapPin size={15}/><span>{[plantLabel(order.plantId), order.location, order.area].filter(Boolean).join(' · ')}</span></span>; }
 
+const photoUrl = (order, photo, line) => lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(photo.id)}`, line);
+// The card leads with the reported issue photo; a completed-repair photo sits beside it so the fix can be judged at a glance.
+function CardPhotos({ order }) {
+  const photos = order.photos || [], after = [...photos].reverse().find(p => p.kind === 'after'), before = photos.find(p => p.kind === 'issue') || photos.find(p => p !== after);
+  if (!before && !after) return <div className="cmms-card-media cmms-card-media-empty" aria-hidden="true"><Wrench size={44}/></div>;
+  const img = (p, label) => <figure><img src={photoUrl(order, p)} alt="" loading="lazy" decoding="async" onError={e => e.currentTarget.closest('figure').classList.add('failed')}/>{label && <figcaption>{label}</figcaption>}</figure>;
+  return <div className={`cmms-card-media ${before && after ? 'split' : ''}`}>{before && img(before, after ? 'Before' : '')}{after && img(after, 'After')}</div>;
+}
+
 function RepairPhotos({ order, line, loading }) {
   return <section className="cmms-detail-section"><h3>Repair evidence</h3><div className="cmms-photos">{order.photos?.map(p => <figure key={p.id}><a href={lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(p.id)}`, line)} target="_blank" rel="noreferrer" aria-label={`Open ${(p.kind || 'Photo').replaceAll('_', ' ')} photo`}><img src={lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(p.id)}`, line)} alt={p.originalName || p.kind} loading="lazy"/></a><figcaption>{p.kind === 'issue' ? 'Reported issue' : p.kind === 'after' ? 'Completed repair' : (p.kind || 'Photo').replaceAll('_', ' ')}</figcaption></figure>)}</div>{!order.photos?.length && <p className="hint">{loading ? 'Loading photos…' : 'No photos were returned by CMMS.'}</p>}</section>;
 }
@@ -32,10 +41,11 @@ export function WorkOrderBoard({ data, busy, onRefresh, onOpen }) {
     <div className="cmms-results"><span>{orders.length} {orders.length === 1 ? 'job' : 'jobs'} · {views.find(v => v.id === view).label}</span><small>{data ? `Updated ${stamp(data.fetchedAt)} · Live` : busy ? 'Connecting to CMMS…' : 'Connection setup required'}</small></div>
     {!data && busy && <PageSkeleton variant="grid" label="Connecting to CMMS"/>}
     <div className="cmms-card-grid">{orders.map(order => <button key={order.id} className={`cmms-job-card status-${statusClass(order.status)}`} onClick={() => onOpen(order)} aria-label={`Open ${order.number}, ${statuses[order.status] || order.status}, ${order.machineName}`}>
+      <CardPhotos order={order}/>
       <div className="cmms-card-top"><span className="cmms-job-number">{order.number}</span><span className={`cmms-priority priority-${order.priority}`}>{order.priority}</span></div>
-      <Status status={order.status}/><h2>{order.machineName || order.title || 'Equipment not recorded'}</h2><Place order={order}/><p className="cmms-card-issue">{order.issueDescription || order.title}</p>
+      <div className="cmms-card-glass"><Status status={order.status}/><h2>{order.machineName || order.title || 'Equipment not recorded'}</h2><Place order={order}/><p className="cmms-card-issue">{order.issueDescription || order.title}</p>
       <div className="cmms-card-people"><span><User size={15}/>{order.reportedByName || 'Reporter not recorded'}</span>{order.issueCategoryName && <span><Wrench size={15}/>{order.issueCategoryName}</span>}</div>
-      <div className="cmms-card-foot"><span><Clock3 size={14}/>{stamp(view === 'history' ? order.closedAt || order.updatedAt : order.createdAt)}</span><strong>{order.status === 'resolved' ? 'Verify repair' : view === 'history' ? 'View history' : 'View job'}<ArrowUpRight size={16}/></strong></div>
+      <div className="cmms-card-foot"><span><Clock3 size={14}/>{stamp(view === 'history' ? order.closedAt || order.updatedAt : order.createdAt)}</span><strong>{order.status === 'resolved' ? 'Verify repair' : view === 'history' ? 'View history' : 'View job'}<ArrowUpRight size={16}/></strong></div></div>
     </button>)}</div>
     {data && !orders.length && <div className="panel empty"><Wrench size={32}/><h3>{view === 'verify' ? 'No repairs awaiting verification' : view === 'history' ? 'No completed jobs here yet' : 'No matching work orders'}</h3><p>{all.length ? 'Try another view, place or search.' : 'Jobs issued by the connected CMMS requester will appear here.'}</p>{(search || plant || location || status) && <button className="btn secondary" onClick={() => { setSearch(''); setPlant(''); setLocation(''); setStatus(''); }}>Clear filters</button>}</div>}
   </section>;

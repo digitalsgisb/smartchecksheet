@@ -93,7 +93,7 @@ export function createCmmsBridge({ db, config = cmmsConfig(), fetchImpl = fetch 
           const prefix = `/uploads/work-orders/${encodeURIComponent(order.id)}/`;
           if (!photo || typeof photo.url !== 'string' || !photo.url.startsWith(prefix) || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(photo.url.slice(prefix.length))) throw fail(404, 'Photo not found.');
           const image = await upstream(photo.url, { plant: order.plantId, binary: true });
-          return res.type(image.type).send(image.bytes);
+          return res.set('Cache-Control', 'private, max-age=86400').type(image.type).send(image.bytes);
         }
         return res.json(publicOrder(order));
       }
