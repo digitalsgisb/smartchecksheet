@@ -12,14 +12,17 @@ function Place({ order }) { return <span className="cmms-place"><MapPin size={15
 const photoUrl = (order, photo, line) => lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(photo.id)}`, line);
 // The card leads with the reported issue photos; completed-repair photos sit to their right so the fix can be judged at a glance.
 // Up to three photos show side by side (before and after both kept when present); the last one counts any others.
+// Photos are never cropped: each frame's width follows its photo's shape (portrait narrow, landscape wide) and any gap is filled by a blurred copy.
 function CardPhotos({ order }) {
+  const [ratios, setRatios] = useState({});
   const photos = order.photos || [], after = photos.filter(p => p.kind === 'after'), before = photos.filter(p => p.kind !== 'after');
-  if (!photos.length) return <div className="cmms-card-media cmms-card-media-empty" aria-hidden="true"><Wrench size={44}/></div>;
+  if (!photos.length) return <div className="cmms-card-media cmms-card-media-empty" aria-hidden="true"><Wrench size={40}/><span>No photo</span></div>;
   const afterShown = after.length ? Math.min(after.length, before.length ? 1 : 3) : 0, shown = [...before.slice(0, 3 - afterShown), ...after.slice(0, afterShown)], more = photos.length - shown.length;
-  return <div className="cmms-card-media" style={{ gridTemplateColumns: `repeat(${shown.length}, 1fr)` }}>{shown.map((p, i) => {
-    const label = before.length && after.length && (i === 0 ? 'Before' : p === after[0] ? 'After' : '');
-    return <figure key={p.id} className={p.kind === 'after' ? 'after' : ''}><img src={photoUrl(order, p)} alt="" loading="lazy" decoding="async" onError={e => e.currentTarget.closest('figure').classList.add('failed')}/>{label && <figcaption>{label}</figcaption>}{more > 0 && i === shown.length - 1 && <span className="cmms-card-more">+{more}</span>}</figure>;
-  })}</div>;
+  const measure = (id, img) => { const r = Math.min(1.8, Math.max(.6, img.naturalWidth / img.naturalHeight || 1)); setRatios(v => v[id] === r ? v : { ...v, [id]: r }); };
+  return <><img className="cmms-card-backdrop" src={photoUrl(order, shown[0])} alt="" aria-hidden="true" loading="lazy" decoding="async"/><div className="cmms-card-media">{shown.map((p, i) => {
+    const label = before.length && after.length && (i === 0 ? 'Before' : p === after[0] ? 'After' : ''), src = photoUrl(order, p);
+    return <figure key={p.id} className={p.kind === 'after' ? 'after' : ''} style={{ flexGrow: (ratios[p.id] || 1) * 100 }}><img className="cmms-photo-fill" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/><img className="cmms-photo" src={src} alt="" loading="lazy" decoding="async" onLoad={e => measure(p.id, e.currentTarget)} onError={e => e.currentTarget.closest('figure').classList.add('failed')}/>{label && <figcaption>{label}</figcaption>}{more > 0 && i === shown.length - 1 && <span className="cmms-card-more">+{more}</span>}</figure>;
+  })}</div></>;
 }
 
 function RepairPhotos({ order, line, loading }) {

@@ -92,30 +92,31 @@ dialog.cmms-dialog[open]::backdrop{animation:cmms-fade .25s ease-out}
 @media(prefers-reduced-motion:reduce){.cmms-page *,.cmms-page *::before,dialog.cmms-dialog[open],dialog.cmms-dialog[open]::backdrop{animation:none!important;transition:none!important}.cmms-photos img:hover{transform:none}}
 dialog.cmms-dialog .cmms-photos figcaption{color:#627187}
 
-/* Photo cards: the reported photo fills the card and a tinted liquid-glass panel floats over it. */
-.cmms-job-card{position:relative;isolation:isolate;overflow:hidden;padding:12px;min-height:470px;border-radius:22px;background:#0d1520;box-shadow:0 1px 0 #ffffff14 inset,0 14px 34px #0007}
-.cmms-card-media{position:absolute;inset:0;z-index:-1;display:grid;background:radial-gradient(120% 80% at 20% 0%,var(--job-color),#0d1520 75%)}
-.cmms-card-media:has(figure){gap:2px;background:#0d1520}
-.cmms-card-media figure{position:relative;margin:0;min-width:0;overflow:hidden}
-.cmms-card-media img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s cubic-bezier(.22,1,.36,1)}
+/* Photo cards: an unobstructed photo window on top, then a liquid-glass panel over a blurred copy of the same photo.
+   Photos are shown whole (contain) so portrait and landscape both read at a glance; frame widths follow each photo's shape. */
+.cmms-job-card{position:relative;isolation:isolate;overflow:hidden;gap:10px;padding:10px;border-radius:22px;background:radial-gradient(130% 70% at 20% 0%,color-mix(in srgb,var(--job-color) 70%,#0d1520),#0d1520 80%);box-shadow:0 1px 0 #ffffff14 inset,0 14px 34px #0007}
+.cmms-card-backdrop{position:absolute;inset:-40px;z-index:-1;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;filter:blur(30px) saturate(140%) brightness(.55)}
+.cmms-card-media{position:relative;display:flex;gap:3px;height:300px;border-radius:14px;overflow:hidden;background:#05080c}
+.cmms-card-media figure{position:relative;flex:1 1 0;min-width:0;margin:0;overflow:hidden;transition:flex-grow .35s ease}
+.cmms-photo-fill{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(16px) brightness(.5);transform:scale(1.2)}
+.cmms-photo{position:relative;display:block;width:100%;height:100%;object-fit:contain}
 .cmms-card-media figure.failed img{visibility:hidden}.cmms-card-media figure.failed{background:radial-gradient(120% 80% at 20% 0%,var(--job-color),#0d1520 75%)}
-.cmms-card-media figcaption{position:absolute;top:58px;left:10px;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;background:#0d152066;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff33}
-.cmms-card-media figure.after figcaption{background:color-mix(in srgb,#27804b 70%,transparent)}
-.cmms-card-media-empty{place-items:start center;padding-top:96px;color:#ffffff40}
-.cmms-job-card:hover .cmms-card-media img{transform:scale(1.04)}
-.cmms-job-card .cmms-card-top{margin:0 0 auto;padding:4px}
-.cmms-job-card .cmms-job-number,.cmms-job-card .cmms-priority{padding:6px 11px;border-radius:999px;background:#0d152059;backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);border:1px solid #ffffff2e;color:#fff;letter-spacing:.3px}
-.cmms-card-glass{position:relative;display:flex;flex-direction:column;margin-top:150px;padding:18px 18px 14px;border-radius:16px;color:#fff;
-  background:linear-gradient(155deg,color-mix(in srgb,var(--job-color) 58%,transparent),color-mix(in srgb,var(--job-color) 22%,#060a10b3));
-  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
-  border:1px solid #ffffff38;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #ffffff12,0 10px 30px #0006}
-.cmms-card-glass:before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,#ffffff26,#ffffff00 38%)}
+.cmms-card-media figcaption,.cmms-card-more{position:absolute;bottom:10px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:750;color:#fff;background:#0d152080;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff33}
+.cmms-card-media figcaption{left:10px}.cmms-card-more{right:10px}
+.cmms-card-media figure.after figcaption{background:color-mix(in srgb,#27804b 80%,transparent)}
+.cmms-card-media-empty{height:150px;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#ffffff73;font-size:12px;font-weight:650;background:#ffffff0a;border:1px dashed #ffffff24}
+.cmms-job-card .cmms-card-top{position:absolute;top:20px;left:20px;right:20px;z-index:1;margin:0;padding:0;pointer-events:none}
+.cmms-job-card .cmms-job-number,.cmms-job-card .cmms-priority{padding:6px 11px;border-radius:999px;background:#0d152080;backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);border:1px solid #ffffff2e;color:#fff;letter-spacing:.3px}
+.cmms-card-glass{position:relative;flex:1;display:flex;flex-direction:column;padding:16px 16px 12px;border-radius:14px;color:#fff;
+  background:linear-gradient(155deg,color-mix(in srgb,var(--job-color) 50%,transparent),color-mix(in srgb,var(--job-color) 18%,#060a1099));
+  backdrop-filter:blur(20px) saturate(170%);-webkit-backdrop-filter:blur(20px) saturate(170%);
+  border:1px solid #ffffff33;box-shadow:inset 0 1px 0 #ffffff4d,inset 0 -1px 0 #ffffff12,0 8px 24px #0005}
+.cmms-card-glass:before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,#ffffff1f,#ffffff00 40%)}
 .cmms-card-glass h2{margin:12px 0 6px}
-.cmms-job-card .cmms-card-issue{margin:12px 0 14px;-webkit-line-clamp:2}
-.cmms-job-card .cmms-card-people{margin-top:0}
-.cmms-job-card .cmms-card-foot{margin-top:14px;padding-top:12px;border-top:1px solid #ffffff26}
+.cmms-job-card .cmms-card-issue{margin:10px 0 12px;-webkit-line-clamp:2}
+.cmms-job-card .cmms-card-people{margin-top:auto}
+.cmms-job-card .cmms-card-foot{margin-top:12px;padding-top:10px;border-top:1px solid #ffffff26}
 .cmms-job-card .cmms-status{background:#ffffff26;box-shadow:inset 0 1px 0 #ffffff33}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.cmms-card-glass{background:color-mix(in srgb,var(--job-color) 45%,#060a10f0)}}
-@media(max-width:600px){.cmms-job-card{padding:10px;min-height:440px}.cmms-card-glass{margin-top:130px}}
-@media(prefers-reduced-motion:reduce){.cmms-job-card:hover .cmms-card-media img{transform:none}}
-.cmms-card-more{position:absolute;top:58px;right:10px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:750;color:#fff;background:#0d152080;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff33}
+@media(max-width:600px){.cmms-job-card{padding:8px}.cmms-card-media{height:260px}.cmms-job-card .cmms-card-top{top:16px;left:16px;right:16px}}
+@media(prefers-reduced-motion:reduce){.cmms-card-media figure{transition:none}}
