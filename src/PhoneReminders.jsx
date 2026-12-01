@@ -39,7 +39,7 @@ export default function PhoneReminders() {
   return <div className={`phone-reminders${on ? ' is-on' : ''}`}>
     {on ? <BellRing size={20} aria-hidden="true"/> : <BellOff size={20} aria-hidden="true"/>}
     <div><strong>{on ? 'Weekly reminder on this phone' : 'Weekly reminder on your phone'}</strong>
-      <span role="status">{message || (status === 'denied' ? 'Notifications are blocked. Allow them for this app in the phone settings.' : on ? 'Each Monday morning, if this week’s plan is not set.' : 'Get a notification each Monday to set the shift plan.')}</span></div>
+      <span role="status" className={message || status === 'denied' ? undefined : 'reminder-hint'}>{message || (status === 'denied' ? 'Notifications are blocked. Allow them for this app in the phone settings.' : on ? 'Each Monday morning, if this week’s plan is not set.' : 'Get a notification each Monday to set the shift plan.')}</span></div>
     {status === 'off' && <button type="button" className="btn primary" disabled={busy} onClick={turnOn}>{busy ? <Loader2 size={18} className="spin"/> : <BellRing size={18}/>}Turn on</button>}
     {on && <span className="phone-reminders-actions"><button type="button" className="btn secondary" disabled={busy} onClick={test}><Send size={16}/>Send test</button><button type="button" className="btn secondary" disabled={busy} onClick={turnOff}>Turn off</button></span>}
   </div>;

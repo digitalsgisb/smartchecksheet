@@ -173,3 +173,54 @@
 
 /* 6. Phones never drive a TV: hide the "Open on TV" / "TV display" buttons. */
 @media (max-width:600px) { .tv-open { display:none !important; } }
+
+/* 7. Overview on phones: only what the boss checks. The tab bar and More already reach every page, so the page list,
+      the OEE note and the "Open Smart Checksheet" button go; descriptions go; the shift plan becomes Day and Night side by side. */
+@media (max-width:600px) {
+  .page-intro .intro-extra,.shift-rotation .rotation-intro,.phone-reminders .reminder-hint { display:none; }
+  .has-tabbar .page-content:has(.intro-cta) .page-intro { margin-bottom:10px; }
+  .has-tabbar .page-content:has(.intro-cta) .page-intro h1 { display:none; }
+  .has-tabbar .page-content:has(.intro-cta) .page-intro p { margin:0; font-size:13px; font-weight:600; color:var(--text-2); }
+  .has-tabbar .page-content:has(.intro-cta) :is(.intro-cta,.section-head:has(+ .workspace-grid),.workspace-grid,.oee-note) { display:none; }
+
+  .shift-rotation { gap:10px; padding:14px; margin-bottom:12px; }
+  .shift-rotation-head { flex-wrap:nowrap; align-items:center; gap:10px; }
+  .shift-rotation-head>div:first-child { min-width:0; }
+  .shift-rotation-head h2 { margin:0; font-size:17px; line-height:1.25; }
+  .shift-rotation .rotation-group { display:block; font-size:13px; font-weight:500; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .shift-rotation .rotation-sep { display:none; }
+  .shift-rotation-actions { gap:6px; flex:none; }
+  .shift-rotation-actions .rotation-status.idle { display:none; }
+  .shift-rotation .rotation-swap { min-height:38px; padding:0 12px; gap:6px; font-size:14px; border-radius:19px; }
+  .shift-rotation-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .rotation-shift { gap:6px; padding:12px; border-radius:14px; }
+  .rotation-label { gap:6px; font-size:13px; }
+  .rotation-label svg { width:15px; height:15px; }
+  .rotation-team { font-size:24px; }
+  .rotation-ot { display:grid; grid-template-columns:1fr 1fr; gap:0; padding:2px; border:1px solid #ffffff26; border-radius:10px; }
+  .rotation-ot:not(:has(button)) { display:flex; padding:0; border:0; }
+  .rotation-ot button { min-height:36px; padding:0 4px; border:0; border-radius:8px; font-size:12px; white-space:nowrap; }
+  .rotation-shift small,.rotation-ot-value { font-size:12px; }
+  .rotation-due { flex-wrap:wrap; gap:10px; padding:12px; }
+  .rotation-due>div { flex-basis:calc(100% - 40px); }
+  .rotation-due span { font-size:13px; }
+  .rotation-due .btn { width:100%; justify-content:center; min-height:44px; }
+  .shift-rotation>.executive-label { font-size:12px; }
+
+  .phone-reminders { flex-wrap:nowrap; gap:10px; margin:0 0 12px; padding:10px 12px; }
+  .phone-reminders>div { flex:1 1 auto; }
+  .phone-reminders strong { font-size:14px; }
+  .phone-reminders>.btn { width:auto; min-height:38px; padding:0 14px; font-size:14px; border-radius:19px; }
+  .phone-reminders:has(.phone-reminders-actions) { flex-wrap:wrap; }
+
+  .has-tabbar .page-content:has(.intro-cta) .stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+  .has-tabbar .page-content:has(.intro-cta) .stat-card { padding:12px; min-height:0; }
+  .has-tabbar .page-content:has(.intro-cta) .stat-note { display:none; }
+  .has-tabbar .page-content:has(.intro-cta) .stat-head { font-size:12px; }
+  .has-tabbar .page-content:has(.intro-cta) .stat-value { font-size:26px; }
+  .has-tabbar .page-content:has(.intro-cta) .summary-head p { display:none; }
+  .has-tabbar .page-content:has(.intro-cta) .production-summary { padding:14px; }
+  .has-tabbar .page-content:has(.intro-cta) .summary-head { flex-wrap:nowrap; align-items:center; gap:10px; }
+  .has-tabbar .page-content:has(.intro-cta) .summary-head h2 { margin:0; font-size:17px; }
+  .has-tabbar .page-content:has(.intro-cta) .summary-head .btn { flex:none; min-height:38px; padding:0 12px; font-size:13px; border-radius:19px; }
+}

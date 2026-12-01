@@ -11,7 +11,7 @@ const displayTime = value => new Date(value).toLocaleString('en-MY', { timeZone:
 // A plan only: operators still choose shift and OT, and see a small warning when they differ.
 // Changes show at once; the server's reply is used straight away (no wait for the 15 s refresh); a failed save puts the old plan back.
 // `weekly` (Overview): asks the executive to confirm the plan once a week; any change also counts as confirming it.
-export default function ShiftRotation({ groupId, rotation, canEdit, weekly = false, title = 'Shift rotation' }) {
+export default function ShiftRotation({ groupId, rotation, canEdit, weekly = false, title = 'Shift rotation', group = '' }) {
   const [draft, setDraft] = useState(null), [error, setError] = useState(''), [confirmed, setConfirmed] = useState(null);
   // Whichever copy is newer: the page's last load or this card's last confirmed save.
   const latestCopy = confirmed && (!rotation || Date.parse(confirmed.updatedAt) >= Date.parse(rotation.updatedAt)) ? confirmed : rotation;
@@ -47,7 +47,7 @@ export default function ShiftRotation({ groupId, rotation, canEdit, weekly = fal
   </article>;
 
   return <section className={`panel shift-rotation${due ? ' is-due' : ''}`} data-update-blocked={!!draft?.pending}>
-    <div className="shift-rotation-head"><div><h2>{title}</h2><p>Plan for this division. Operators still choose on the checksheet and see a small warning if it differs.</p></div>
+    <div className="shift-rotation-head"><div><h2>{title}{group && <span className="rotation-group"><span className="rotation-sep"> · </span>{group}</span>}</h2><p className="rotation-intro">Plan for this division. Operators still choose on the checksheet and see a small warning if it differs.</p></div>
       {/* The status chip always keeps its place (only fades), so the Swap button never jumps. */}
       <div className="shift-rotation-actions"><span className={`rotation-status ${draft?.pending ? 'saving' : flash ? 'saved' : 'idle'}`} role="status" aria-live="polite">{draft?.pending ? <><Loader2 size={16} aria-hidden="true"/>Saving…</> : <><Check size={16} aria-hidden="true" key={flash}/>Saved</>}</span>
       {canEdit && <button type="button" className="btn secondary rotation-swap" onClick={() => { setSwaps(n => n + 1); save({ dayTeam: nightTeam }); }}><ArrowLeftRight size={18} key={swaps} className={swaps ? 'spin' : ''}/>Swap {teams.join(' / ')}</button>}</div></div>

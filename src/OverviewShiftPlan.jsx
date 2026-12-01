@@ -18,5 +18,5 @@ export default function OverviewShiftPlan({ line }) {
     return () => { live = false; document.removeEventListener('visibilitychange', visible); };
   }, [line]);
   if (!plan?.groupId) return null;
-  return <><ShiftRotation key={plan.groupId} groupId={plan.groupId} rotation={plan.rotation} canEdit={!!plan.canEdit} weekly title={`Shift rotation · ${plan.group}`}/><PhoneReminders/></>;
+  return <><ShiftRotation key={plan.groupId} groupId={plan.groupId} rotation={plan.rotation} canEdit={!!plan.canEdit} weekly title="Shift rotation" group={plan.group}/><PhoneReminders/></>;
 }
