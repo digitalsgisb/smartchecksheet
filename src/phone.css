@@ -10,13 +10,13 @@
   body .app:not(.tv-mode) .topbar { display:flex; align-items:center; gap:2px; height:calc(52px + env(safe-area-inset-top)); min-height:0;
     padding:env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
     transition:transform var(--dur-3) var(--ease-out); will-change:transform; }
-  html.chrome-hidden body .app:not(.tv-mode) .topbar { transform:translateY(-100%); }
-  /* Seamless top, as in native apps: the header is the page colour with no line under it, and a soft fade instead of an edge.
-     The status-bar area always keeps the page colour, so content scrolling under the clock fades out instead of showing behind it. */
+  /* Seamless top, as in native apps: the header is the page colour with no line under it. When it hides on scroll it slides up
+     only by its own row, so a solid page-coloured strip stays under the clock (the row's buttons fade out as it goes). Content
+     then ends cleanly at the status bar, and iPhone Safari treats the strip as the header instead of adding its own dark blur. */
   body .app:not(.tv-mode) .topbar { background:var(--bg); border-bottom:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; }
-  body .app:not(.tv-mode) .topbar::after { content:''; position:absolute; left:0; right:0; top:100%; height:14px; pointer-events:none; background:linear-gradient(var(--bg), transparent); }
-  body:has(.app:not(.tv-mode))::before { content:''; position:fixed; z-index:70; left:0; right:0; top:0; height:calc(env(safe-area-inset-top) + 10px); pointer-events:none;
-    background:linear-gradient(var(--bg) calc(100% - 10px), transparent); }
+  html.chrome-hidden body .app:not(.tv-mode) .topbar { transform:translateY(calc(-100% + env(safe-area-inset-top))); }
+  body .app:not(.tv-mode) .topbar>* { transition:opacity var(--dur-2) var(--ease-out); }
+  html.chrome-hidden body .app:not(.tv-mode) .topbar>* { opacity:0; pointer-events:none; }
   body .app:not(.tv-mode) .topbar .header-identity { flex:1 1 auto; min-width:0; gap:8px; }
   .topbar .mobile-menu { width:40px; height:40px; min-height:40px; padding:0; }
   .topbar .header-identity .company-round-logo { width:28px; height:28px; }
