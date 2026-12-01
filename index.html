@@ -9,5 +9,34 @@
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Production Digital</title>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
+  <body><div id="root"></div>
+    <script>
+      // Boot recovery, kept outside the app bundle on purpose. Updates wait until the running app activates them, so a version
+      // that crashes on start could never let the fix in. If nothing is drawn 6 s after load, activate any newer waiting
+      // version and reload — once per session, so a page that is broken on the server cannot loop.
+      (function () {
+        var key = 'boot-recovery', reload = function () { location.reload(); };
+        function recover() {
+          try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) { return; }
+          if (!('serviceWorker' in navigator)) return reload();
+          navigator.serviceWorker.getRegistration().then(function (reg) {
+            if (!reg) return reload();
+            return Promise.resolve(reg.update()).catch(function () {}).then(function () {
+              var next = reg.waiting || reg.installing;
+              if (!next) return reload();
+              navigator.serviceWorker.addEventListener('controllerchange', reload);
+              next.postMessage({ type: 'SKIP_WAITING' });
+              setTimeout(reload, 5000);
+            });
+          }).catch(reload);
+        }
+        addEventListener('load', function () {
+          setTimeout(function () {
+            var root = document.getElementById('root');
+            if (root && !root.firstChild) recover(); else try { sessionStorage.removeItem(key); } catch (e) {}
+          }, 6000);
+        });
+      })();
+    </script>
+    <script type="module" src="/src/main.jsx"></script></body>
 </html>
