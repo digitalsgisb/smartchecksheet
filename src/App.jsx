@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { Activity, ListChecks, DatabaseBackup, FileSpreadsheet, ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, Clock3, Code2, Download, Expand, Eye, EyeOff, Factory, FileText, LayoutDashboard, LogOut, Home, Menu, Monitor, MoreHorizontal, Play, Plus, Radio, Settings2, ScanFace, ShieldCheck, Smartphone, Square, Users, Wifi, WifiOff, Wrench, X, Zap, Package, GitBranch, Search, AlertTriangle, Minus, RefreshCw, Layers3, LoaderCircle, TrendingUp, History, Sun, Moon } from 'lucide-react';
+import { Activity, ListChecks, DatabaseBackup, FileSpreadsheet, ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, Clock3, Code2, Download, Expand, Eye, EyeOff, Factory, FileText, Gauge, LayoutDashboard, LogOut, Home, Menu, Monitor, MoreHorizontal, Play, Plus, Radio, Settings2, ScanFace, ShieldCheck, Smartphone, Square, Users, Wifi, WifiOff, Wrench, X, Zap, Package, GitBranch, Search, AlertTriangle, Minus, RefreshCw, Layers3, LoaderCircle, TrendingUp, History, Sun, Moon } from 'lucide-react';
 import { api, setApiLine, lineUrl } from './api.js';
 import ManualShiftFields from './ManualShiftFields.jsx';
 import OvertimeChoice from './OvertimeChoice.jsx';
@@ -58,7 +58,7 @@ const navigation = [
   { id: 'henkaten', label: '4M Board', icon: GitBranch },
   { id: 'board', label: 'TV Board', icon: Monitor },
   { id: 'oee', label: 'OEE', icon: Activity },
-  { id: 'oee-wall', label: 'Overall Wall', icon: LayoutDashboard },
+  { id: 'oee-wall', label: 'Overall Wall', icon: Gauge },
   { id: 'work-orders', label: 'Work Orders', icon: Wrench },
   { id: 'reports', label: 'PDF Reports', icon: FileText },
   { id: 'history', label: 'Shift History', icon: Clock3 },
