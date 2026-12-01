@@ -65,7 +65,8 @@ export function SlideGroup({ as: Tag = 'div', selector, className = '', children
 let pressed = null, pressedAt = 0, home = null;
 if (typeof document !== 'undefined') document.addEventListener('click', event => { pressed = event.target.closest?.('button,a'); pressedAt = performance.now(); }, true);
 export function morph(update, mode) {
-  if (typeof document === 'undefined' || !document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
+  // 'instant': the phone tab bar, where the screen must stay touchable (a view transition blocks input while it runs).
+  if (mode === 'instant' || typeof document === 'undefined' || !document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { update(); return; }
   const surface = () => document.querySelector('.modal,.downtime-page');
   let source = null;
   if (mode === 'open') { source = !surface() && performance.now() - pressedAt < 600 && pressed?.isConnected ? pressed : null; home = source; if (source) source.style.viewTransitionName = 'morph'; }

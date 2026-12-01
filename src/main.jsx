@@ -8,5 +8,7 @@ import './smooth-controls.css';
 import './black-theme.css';
 import './sidebar.css';
 import './design-system.css';
+import './phone.css';
+import './phoneChrome.js';
 
 createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);

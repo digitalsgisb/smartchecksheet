@@ -69,14 +69,41 @@ function ChecksheetPanel({ item, now }) {
   </article>;
 }
 
+// Phones: one short card per line with only what a manager checks on the move (state, OEE and its three parts, output,
+// downtime, rejects, progress, the 4M result). Replaces the three rotating views, which are too dense for a phone.
+const PARTS = [['availability', 'Availability', C.darkGreen], ['performance', 'Performance', C.darkYellow], ['quality', 'Quality', C.darkBlue]];
+function PhoneLineCard({ item }) {
+  const fresh = item.machine && item.connected, [statusText, statusColor] = lineStatus(item), oee = fresh ? Math.round(item.oee) : 0;
+  const counts = COUNT_LINES.has(item.line) || item.forming != null || item.waterjet != null, down = seconds(fresh ? item.downTime : 0), progress = fresh ? Math.round(item.progress) || 0 : 0;
+  const shift = item.shift ? `${item.shift.shift}${item.shift.overtime ? ' + OT' : ''}` : '';
+  const stats = [...(counts ? [['Forming', item.forming ?? 0], ['Waterjet', item.waterjet ?? 0]] : [['Output', item.output ?? 0]]), ['Downtime', `${down[0]} ${down[1]}`], ['Rejects', item.rejects ?? 0]];
+  const checks = FOUR_M.map(([key, name]) => { const card = item.henkaten?.[key] || {}; return [key, name, ['OK', 'NG'].includes(card.status) ? card.status : 'WAIT', card.issue]; }), ng = checks.filter(([, , status]) => status === 'NG');
+  return <article className="wall-phone-card" style={{ '--status': statusColor, '--oee': fresh ? oeeColor(oee) : 'var(--text-3)' }} aria-label={`${item.line}: ${statusText}, OEE ${fresh ? `${oee} percent` : 'not available'}`}>
+    <header><strong>{item.line}</strong><span className="wall-phone-state">{statusText}</span>{shift && <small>{shift} shift</small>}</header>
+    <p className="wall-phone-model">{item.model || 'No model set'}</p>
+    <div className="wall-phone-oee"><p><strong>{fresh ? oee : '—'}{fresh && <small>%</small>}</strong><span>OEE</span></p>
+      <dl>{PARTS.map(([key, name, color]) => { const value = fresh ? Math.round(item[key]) || 0 : 0; return <div key={key} style={{ '--c': color, '--v': `${Math.max(0, Math.min(100, value))}%` }}><dt>{name}</dt><dd><i/><b>{fresh ? `${value}%` : '—'}</b></dd></div>; })}</dl></div>
+    <dl className="wall-phone-stats">{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <div className="wall-phone-progress" style={{ '--v': `${Math.max(0, Math.min(100, progress))}%` }}><span>Progress</span><i/><b>{progress}%</b></div>
+    <ul className="wall-phone-4m" aria-label="4M check">{checks.map(([key, name, status]) => <li key={key} className={`m-${status.toLowerCase()}`}><span>{name}</span><b>{status}</b></li>)}</ul>
+    {ng.length > 0 && <p className="wall-phone-issue">{ng.map(([key, name, , issue]) => <span key={key}><b>{name}:</b> {issue || 'Problem reported'}</span>)}</p>}
+  </article>;
+}
+function usePhone() {
+  const query = typeof matchMedia === 'undefined' ? null : matchMedia('(max-width:600px)');
+  const [phone, setPhone] = useState(() => !!query?.matches);
+  useEffect(() => { if (!query) return; const change = () => setPhone(query.matches); query.addEventListener?.('change', change); return () => query.removeEventListener?.('change', change); }, []);
+  return phone;
+}
+
 const PANELS = { oee: LinePanel, '4m': HenkatenPanel, checksheet: ChecksheetPanel };
-function PlantRow({ name, lines, columns, view, now }) {
+function PlantRow({ name, lines, columns, view, now, phone }) {
   const running = lines.filter(item => item.running), idle = lines.filter(item => !item.running);
-  const average = mean(running.filter(item => item.machine && item.connected).map(item => item.oee)), Panel = PANELS[view];
+  const average = mean(running.filter(item => item.machine && item.connected).map(item => item.oee)), Panel = phone ? PhoneLineCard : PANELS[view];
   return <section className="wall-plant" aria-label={name}>
     <header className="wall-plant-head">
       <h2>{name}</h2>
-      {view !== '4m' && <span className="wall-average" style={{ '--avg': average === null ? '#464c54' : oeeColor(average) }}>{average === null ? 'No OEE yet' : `${average}% average OEE`}</span>}
+      {(phone || view !== '4m') && <span className="wall-average" style={{ '--avg': average === null ? '#464c54' : oeeColor(average) }}>{average === null ? 'No OEE yet' : `${average}% average OEE`}</span>}
       <span>{running.length} of {lines.length} running</span>
       {idle.length > 0 && <span className="wall-idle">Not running: {idle.map(item => item.line).join(', ')}</span>}
     </header>
@@ -88,8 +115,8 @@ function PlantRow({ name, lines, columns, view, now }) {
 export default function OeeWall({ tv, plant: routePlant, go }) {
   const [data, setData] = useState(null), [error, setError] = useState('');
   const [chosen, setChosen] = useState(remembered);
-  const [view, setView] = useState(() => ({ id: 'oee', at: Date.now() }));
-  useEffect(() => { const timer = setTimeout(() => setView(({ id }) => ({ id: VIEWS[(VIEWS.findIndex(item => item.id === id) + 1) % VIEWS.length].id, at: Date.now() })), VIEW_SECONDS * 1000); return () => clearTimeout(timer); }, [view]);
+  const [view, setView] = useState(() => ({ id: 'oee', at: Date.now() })), phone = usePhone() && !tv;
+  useEffect(() => { if (phone) return; const timer = setTimeout(() => setView(({ id }) => ({ id: VIEWS[(VIEWS.findIndex(item => item.id === id) + 1) % VIEWS.length].id, at: Date.now() })), VIEW_SECONDS * 1000); return () => clearTimeout(timer); }, [view, phone]);
   const plantId = PLANTS.some(item => item.id === routePlant) ? routePlant : chosen;
   useEffect(() => {
     let disposed = false, timer;
@@ -115,15 +142,15 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
   const columns = Math.max(1, ...groups.map(([, items]) => items.filter(item => item.running).length));
   return <div className="wall">
     <div className="wall-bar">
-      <h1>{VIEWS.find(item => item.id === view.id).title}</h1>
-      {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. */}
-      <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>
+      <h1>{phone ? 'All lines' : VIEWS.find(item => item.id === view.id).title}</h1>
+      {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. Phones show one card per line instead. */}
+      {!phone && <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>}
       {plants.length > 2 && <SlideGroup className="wall-plants" role="group" aria-label="Plant" selector="[aria-pressed=true]">{plants.map(item => <button key={item.id} type="button" aria-pressed={item.id === current.id} onClick={() => choose(item.id)}>{item.label}</button>)}</SlideGroup>}
-      {!tv && <button type="button" className="btn secondary wall-tv" onClick={() => go(`tv/oee-wall/${current.id}`)}><Monitor size={18}/>Open on TV</button>}
+      {!tv && <button type="button" className="btn secondary wall-tv tv-open" onClick={() => go(`tv/oee-wall/${current.id}`)}><Monitor size={18}/>Open on TV</button>}
     </div>
     {error && <div className="notice" role="status">{error} Showing the last figures received.</div>}
     {!data ? !error && <div className="wall-empty" role="status"><strong>Loading lines</strong></div>
       : !lines.length ? <div className="wall-empty" role="status"><strong>No lines</strong><span>Your account has no production lines yet.</span></div>
-      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} columns={columns} view={view.id} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
+      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} columns={columns} view={view.id} phone={phone} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
   </div>;
 }

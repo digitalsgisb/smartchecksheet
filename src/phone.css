@@ -1,0 +1,168 @@
+/*
+  Phone layer (loaded last). Bosses and supervisors open the app on iPhones, so at phone widths:
+  one slim header row that hides on scroll, a floating glass tab bar inside the safe area, a smaller type scale,
+  and a lighter Work Orders feed (no live blurs or looping glows while scrolling).
+  Line tablets are wider than 600px and are not affected, except the tab bar (760px and below, as before).
+*/
+
+/* 1. Header: one 52px row under the status bar ------------------------------ */
+@media (max-width:600px) {
+  body .app:not(.tv-mode) .topbar { display:flex; align-items:center; gap:2px; height:calc(52px + env(safe-area-inset-top)); min-height:0;
+    padding:env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
+    transition:transform var(--dur-3) var(--ease-out); will-change:transform; }
+  html.chrome-hidden body .app:not(.tv-mode) .topbar { transform:translateY(-100%); }
+  body .app:not(.tv-mode) .topbar .header-identity { flex:1 1 auto; min-width:0; gap:8px; }
+  .topbar .mobile-menu { width:40px; height:40px; min-height:40px; padding:0; }
+  .topbar .header-identity .company-round-logo { width:28px; height:28px; }
+  .topbar .header-identity .company-round-logo img { height:31px; transform:translate(-1px,-1.5px); }
+  .topbar .header-page-breadcrumb { min-width:0; gap:0 5px; }
+  .topbar .header-page-breadcrumb>span[aria-hidden] { display:none; }
+  .topbar .header-page-breadcrumb>span { font-size:11px; line-height:1.2; color:var(--text-3); }
+  .topbar .header-identity .header-page-breadcrumb>strong { font-size:16px; line-height:1.25; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  body .app:not(.tv-mode) .topbar .topbar-right { order:2; flex:none; gap:0; min-height:0; }
+  body .app:not(.tv-mode) .topbar .home-button { order:3; flex:none; width:40px; height:40px; min-height:40px; padding:0; gap:0; font-size:0; border-radius:12px; background:var(--surface-3); color:var(--text); }
+  .topbar .home-button svg { width:20px; height:20px; }
+  .topbar .topbar-right .icon-btn { width:40px; height:40px; min-height:40px; padding:0; }
+  .topbar .fullscreen-control { display:none; } /* iPhone Safari has no page fullscreen */
+  /* Connection shows as a coloured dot; the words stay for screen readers. Mode badges move to the menu. */
+  .topbar .topbar-right .badge { position:relative; width:28px; height:40px; padding:0; border:0; background:none; justify-content:center; }
+  .topbar .topbar-right .badge>i { width:8px; height:8px; box-shadow:0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
+  .topbar .topbar-right .badge swap-box { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .topbar .topbar-right .badge~.badge { display:none; }
+  .app:not(.tv-mode) .main-content { padding-left:max(14px, env(safe-area-inset-left)); padding-right:max(14px, env(safe-area-inset-right)); padding-top:14px; }
+}
+@media (max-width:600px) and (prefers-reduced-motion:reduce) { body .app:not(.tv-mode) .topbar { transition:none; } }
+
+/* 2. Type scale for phones ------------------------------------------------- */
+@media (max-width:600px) {
+  .page-intro h1,.reference-title h1 { font-size:22px; line-height:1.2; letter-spacing:-.01em; }
+  .page-intro p,.reference-title span { font-size:13px; }
+  .machine-status-banner>strong,.machine-status-banner.has-timer>strong { font-size:20px; }
+  .machine-status-banner .checksheet-timer-digits,.checksheet-timer-digits { font-size:32px; }
+  .reference-shift strong { font-size:15px; }
+  .reference-shift span { font-size:13px; }
+  .reference-shift .btn { min-height:40px; font-size:13px; padding:6px 14px; }
+  .reference-people .detail>span,.reference-cycles .detail>span { font-size:12px; }
+  .reference-people .detail>strong,.reference-cycles .detail>strong { font-size:15px; }
+  .stat-value { font-size:24px; }
+}
+
+/* 3. Floating glass tab bar ------------------------------------------------ */
+@media (max-width:760px) {
+  /* Sits above the iPhone home indicator; at least 10px off the bottom on phones without one. */
+  .has-tabbar { --tabbar-gap:max(10px, calc(env(safe-area-inset-bottom) - 4px)); --tabbar:calc(62px + var(--tabbar-gap)); }
+  .has-tabbar .mobile-tabs { left:max(14px, env(safe-area-inset-left)); right:max(14px, env(safe-area-inset-right)); bottom:var(--tabbar-gap); height:62px;
+    padding:5px; gap:0; border:1px solid #ffffff1f; border-radius:31px; isolation:isolate; view-transition-name:tabbar;
+    background:color-mix(in srgb, var(--surface-1) 72%, transparent); -webkit-backdrop-filter:blur(24px) saturate(180%); backdrop-filter:blur(24px) saturate(180%);
+    box-shadow:inset 0 1px 0 #ffffff29, inset 0 -1px 0 #ffffff0a, 0 2px 6px #0009, 0 16px 36px #000c; }
+  .has-tabbar .mobile-tabs button { position:relative; z-index:1; min-height:0; height:50px; gap:2px; border-radius:25px; background:none; color:var(--text-3); font-size:10.5px; font-weight:600; letter-spacing:0; white-space:nowrap; touch-action:manipulation; }
+  .has-tabbar .mobile-tabs button[aria-current=page] { background:none; color:var(--text); }
+  .has-tabbar .mobile-tabs button[data-here] { color:var(--text); }
+  .has-tabbar .mobile-tabs button[data-here] svg { color:var(--accent); }
+  .has-tabbar .mobile-tabs:has(button[aria-expanded=true]) button[aria-current=page]:not([data-here]) { color:var(--text-3); }
+  .has-tabbar .mobile-tabs:has(button[aria-expanded=true]) button[aria-current=page]:not([data-here]) svg { color:inherit; }
+  .has-tabbar .mobile-tabs button:active { transform:none; }
+  .has-tabbar .mobile-tabs button:active svg { transform:scale(.84); }
+  /* Bubble at rest: a frosted pill behind the current page (positioned by useIndicator). It hides while the lens is up. */
+  .has-tabbar .mobile-tabs { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  .mobile-tabs-blob { position:absolute; z-index:0; left:0; top:0; width:var(--ind-w,0); height:var(--ind-h,0); translate:var(--ind-x,0) var(--ind-y,0);
+    border-radius:25px; pointer-events:none; background:linear-gradient(180deg,#ffffff2b,#ffffff10); box-shadow:inset 0 1px 0 #ffffff47, inset 0 0 0 1px #ffffff14, 0 4px 14px #0006; }
+  .mobile-tabs[data-ready] .mobile-tabs-blob { transition:translate 460ms cubic-bezier(.34,1.36,.5,1), width 460ms cubic-bezier(.34,1.36,.5,1), opacity 180ms ease; }
+  .mobile-tabs[data-indicator=off] .mobile-tabs-blob,.mobile-tabs[data-press] .mobile-tabs-blob { opacity:0; }
+  .mobile-tabs[data-press] .mobile-tabs-blob { transition:opacity 120ms ease; }
+
+  /* The glass bubble under the finger: clear, so the icons show through it, slightly brighter and more saturated, with a white rim
+     and a faint colour tint at the edge. MobileTabs writes its position; only translate, scale and opacity animate (GPU only). */
+  .mobile-tabs-lens { position:absolute; z-index:3; left:0; top:0; border-radius:999px; pointer-events:none; opacity:0; scale:.6;
+    will-change:translate,scale,opacity; background:radial-gradient(120% 90% at 50% 40%, #ffffff08 45%, #ffffff1f 100%);
+    -webkit-backdrop-filter:saturate(1.7) brightness(1.18); backdrop-filter:saturate(1.7) brightness(1.18);
+    box-shadow:inset 0 0 0 1px #ffffffb3, inset 0 1.5px 1.5px #ffffffd9, inset 4px 0 6px -3px #ff5ad240, inset -4px 0 6px -3px #4bb8ff48, inset 0 -3px 6px -3px #7a5cff30, inset 0 0 12px #ffffff1f, 0 10px 26px #0008;
+    transition:opacity 160ms ease, scale 420ms cubic-bezier(.34,1.56,.64,1); }
+  .mobile-tabs[data-press] .mobile-tabs-lens { opacity:1; scale:1; }
+  .mobile-tabs[data-press=on] .mobile-tabs-lens,.mobile-tabs[data-press=land] .mobile-tabs-lens { transition:translate 340ms cubic-bezier(.34,1.3,.5,1), opacity 160ms ease, scale 420ms cubic-bezier(.34,1.56,.64,1); }
+  .mobile-tabs[data-press=land] .mobile-tabs-lens { scale:.94 .9; }
+  /* Page changes from the tab bar are instant (no input lock); the new page fades in on its own. */
+  .has-tabbar .page-content { animation:phone-page-in 220ms var(--ease-out); }
+  .app .topbar { view-transition-name:topbar; }
+  ::view-transition-group(topbar),::view-transition-group(tabbar),::view-transition-old(topbar),::view-transition-new(topbar),::view-transition-old(tabbar),::view-transition-new(tabbar) { animation:none; }
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { @media (max-width:760px) { .has-tabbar .mobile-tabs { background:var(--surface-2); } } }
+@media (max-width:760px) and (prefers-reduced-motion:reduce) { .mobile-tabs[data-ready] .mobile-tabs-blob,.has-tabbar .mobile-tabs button svg,.mobile-tabs-lens,.mobile-tabs[data-press] .mobile-tabs-lens { transition:none; } .has-tabbar .page-content { animation:none; } .has-tabbar .mobile-tabs button:active svg { transform:none; } }
+
+/* 4. Touch: no stuck hover lifts after a tap, no grey tap flash ------------- */
+@media (hover:none) {
+  .btn:hover:not(:disabled),.workspace-card:hover,.entry-card:hover,.cmms-job-card:hover,.cmms-photos img:hover { transform:none; }
+  button,a,.btn { -webkit-tap-highlight-color:transparent; }
+}
+
+/* 5. Work orders on phones: a light photo feed -------------------------------- */
+.cmms-filter-toggle { display:none; }
+@media (max-width:600px) {
+  .cmms-page .page-intro { flex-wrap:nowrap; align-items:center; gap:12px; margin-bottom:14px; }
+  .cmms-page .page-intro>div { min-width:0; }
+  .cmms-page .page-intro .btn { flex:none; min-height:40px; padding:0 14px; font-size:14px; gap:6px; border-radius:20px; }
+
+  /* Views as a stats strip: number on top, name under it. */
+  .cmms-board .cmms-view-tabs.slide-group { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; padding:4px; margin-bottom:12px; border-radius:16px; --ind-r:12px; }
+  .cmms-view-tabs button { flex-direction:column; justify-content:center; gap:1px; min-height:54px; padding:6px 2px; font-size:11.5px; font-weight:600; line-height:1.2; border:0; text-align:center; }
+  .cmms-view-tabs button>svg { display:none; }
+  .cmms-view-tabs button b,.cmms-view-tabs .selected b,.cmms-needs-verify b { order:-1; margin:0; padding:0; background:none; color:inherit; font-size:18px; font-weight:750; line-height:1.15; }
+  .cmms-view-tabs button.cmms-needs-verify:not(.selected) b { color:#4edac4; }
+
+  /* Search, filters and refresh in one row; the filter fields open under it. */
+  .cmms-board .cmms-controls { padding:0; background:none; border:0; box-shadow:none; }
+  .cmms-board .cmms-toolbar { flex-wrap:nowrap; gap:8px; }
+  .cmms-board .cmms-search { min-width:0; flex:1; }
+  .cmms-board .cmms-search input { min-height:42px; font-size:16px; } /* 16px stops iPhone zooming into the field */
+  .cmms-board .cmms-toolbar .btn { flex:none; position:relative; width:42px; min-height:42px; padding:0; justify-content:center; border-radius:12px; }
+  .cmms-filter-toggle { display:inline-flex; }
+  .cmms-filter-toggle[aria-expanded=true] { background:var(--accent-strong); border-color:var(--accent-strong); color:#fff; }
+  .cmms-filter-toggle b { position:absolute; top:-5px; right:-5px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--accent); color:#fff; font-size:11px; line-height:18px; }
+  .cmms-refresh>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .cmms-board .cmms-filters { display:none; margin-top:10px; padding:12px; gap:10px; border:1px solid var(--line); border-radius:14px; background:var(--surface-1); }
+  .cmms-board .cmms-filters[data-open] { display:grid; animation:phone-drop var(--dur-3) var(--ease-out); }
+  .cmms-results { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:2px 10px; margin:14px 2px 10px; font-size:12px; }
+
+  /* Cards: photo on top, details under it, solid tint. Live blurs and the looping glow are off for smooth scrolling. */
+  .cmms-card-grid { gap:14px; animation:none; }
+  .cmms-job-card { gap:0; padding:0; border-radius:20px; content-visibility:auto; contain-intrinsic-size:auto 440px;
+    background:color-mix(in srgb, var(--job-color) 26%, #0c1016); box-shadow:inset 0 0 0 1px #ffffff17; transition:transform var(--dur-1) var(--ease-out); }
+  .cmms-job-card:active { transform:scale(.985); }
+  .cmms-job-card.status-resolved { animation:none; outline-offset:0; }
+  .cmms-status.status-resolved i,.cmms-needs-verify svg { animation:none; }
+  .cmms-card-backdrop { display:none; }
+  .cmms-card-media { height:auto; aspect-ratio:4/3; border-radius:20px 20px 0 0; }
+  .cmms-card-media-empty { aspect-ratio:auto; height:96px; border:0; border-radius:20px 20px 0 0; }
+  .cmms-card-media figcaption,.cmms-card-more,.cmms-job-card .cmms-job-number,.cmms-job-card .cmms-priority { backdrop-filter:none; -webkit-backdrop-filter:none; background:#000000a6; }
+  .cmms-job-card .cmms-card-top { top:10px; left:10px; right:10px; }
+  .cmms-card-glass { padding:12px 14px 12px; border:0; border-radius:0 0 20px 20px; background:none; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .cmms-card-glass:before { display:none; }
+  .cmms-job-card h2,.cmms-card-glass h2 { margin:8px 0 2px; font-size:18px; line-height:1.25; }
+  .cmms-job-card .cmms-place { font-size:12px; }
+  .cmms-job-card .cmms-card-issue { margin:6px 0 8px; font-size:14px; line-height:1.45; }
+  .cmms-job-card .cmms-card-people { flex-direction:row; flex-wrap:wrap; gap:4px 14px; font-size:12px; }
+  .cmms-job-card .cmms-card-foot { margin-top:10px; padding-top:10px; }
+  .cmms-job-card .cmms-card-foot span { font-size:12px; }
+  .cmms-job-card .cmms-card-foot strong { font-size:13px; }
+
+  /* Job details and the new-job form open as a sheet from the bottom; the title row stays in view while scrolling. */
+  dialog.cmms-dialog,dialog.cmms-detail-dialog { width:100%; max-width:100%; max-height:calc(100dvh - env(safe-area-inset-top) - 10px); margin:auto 0 0;
+    padding:0 16px calc(20px + env(safe-area-inset-bottom)); border-radius:22px 22px 0 0; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  dialog.cmms-dialog[open] { animation:phone-sheet var(--dur-3) var(--ease-out); }
+  dialog.cmms-dialog::backdrop { backdrop-filter:none; -webkit-backdrop-filter:none; background:#000b; }
+  .cmms-dialog-head { position:sticky; top:0; z-index:3; margin:0 -16px 12px; padding:14px 16px 10px; gap:12px; background:inherit; border-bottom:1px solid #ffffff1a; }
+  .cmms-dialog-head h2 { font-size:19px; line-height:1.25; }
+  .cmms-dialog-head .btn { flex:none; width:40px; min-height:40px; padding:0; justify-content:center; border-radius:20px; }
+  .cmms-detail-tabs { margin:16px 0; }
+  .cmms-detail-tabs button { flex:1; font-size:13px; padding:12px 6px; }
+  .cmms-facts { gap:14px; padding:14px; grid-template-columns:1fr 1fr; }
+  .cmms-photos { grid-template-columns:1fr 1fr; gap:10px; }
+  .cmms-photos img { height:150px; }
+}
+@keyframes phone-page-in { from { opacity:0; } to { opacity:1; } }
+@keyframes phone-sheet { from { transform:translateY(100%); } to { transform:none; } }
+@keyframes phone-drop { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+@media (max-width:600px) and (prefers-reduced-motion:reduce) { dialog.cmms-dialog[open],.cmms-board .cmms-filters[data-open] { animation:none; } .cmms-job-card { transition:none; } .cmms-job-card:active { transform:none; } }
+
+/* 6. Phones never drive a TV: hide the "Open on TV" / "TV display" buttons. */
+@media (max-width:600px) { .tv-open { display:none !important; } }
