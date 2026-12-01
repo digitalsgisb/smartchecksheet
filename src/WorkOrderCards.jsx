@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Clock3, History, MapPin, Package, RefreshCw, RotateCcw, Search, ShieldCheck, SlidersHorizontal, User, Wrench, X } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, History, MapPin, Package, RefreshCw, RotateCcw, Search, ShieldCheck, SlidersHorizontal, User, Wrench, X } from 'lucide-react';
 import { api, lineUrl } from './api.js';
 import { PageSkeleton, SlideGroup } from './ui.jsx';
-import { filterOrders, finished, needsDowntimeReason, plantLabel, stamp, statuses } from './workOrderView.js';
+import { active, filterOrders, finished, needsDowntimeReason, plantLabel, shortStamp, stamp, statuses } from './workOrderView.js';
 import SmoothSelect from './SmoothSelect.jsx';
 
 const statusClass = status => Object.hasOwn(statuses, status) ? status : 'unknown';
 function Status({ status }) { return <span className={`cmms-status status-${statusClass(status)}`}><i/>{statuses[status] || status}</span>; }
+// Reported and last update, side by side in one place so both are read at a glance (on cards and in the job details).
+function Dates({ order, full = false }) { const show = full ? stamp : shortStamp; return <dl className={`cmms-dates${full ? ' full' : ''}`}><div><dt>Reported</dt><dd>{show(order.createdAt)}</dd></div><div><dt>Last update</dt><dd>{show(order.updatedAt || order.createdAt)}</dd></div></dl>; }
 function Place({ order }) { return <span className="cmms-place"><MapPin size={15}/><span>{[plantLabel(order.plantId), order.location, order.area].filter(Boolean).join(' · ')}</span></span>; }
 
 const photoUrl = (order, photo, line) => lineUrl(`/cmms/work-orders/${encodeURIComponent(order.id)}/photos/${encodeURIComponent(photo.id)}`, line);
@@ -36,23 +38,23 @@ export function WorkOrderBoard({ data, busy, onRefresh, onOpen }) {
   const locations = [...new Set(all.filter(o => !plant || o.plantId === plant).map(o => o.location).filter(Boolean))].sort();
   const views = [
     { id: 'verify', label: 'To verify', count: all.filter(o => o.status === 'resolved').length, icon: ShieldCheck },
-    { id: 'active', label: 'Active jobs', count: all.filter(o => !finished(o.status)).length, icon: Wrench },
+    { id: 'active', label: 'Active jobs', count: all.filter(o => active(o.status)).length, icon: Wrench },
     { id: 'history', label: 'History', count: all.filter(o => finished(o.status)).length, icon: History },
     { id: 'all', label: 'All jobs', count: all.length, icon: Package }
   ];
   return <section className="cmms-board" aria-label="Work order cards">
     <SlideGroup className="cmms-view-tabs" role="group" aria-label="Work order views" selector="button.selected">{views.map(({ id, label, count, icon: Icon }) => <button key={id} aria-pressed={view === id} className={`${view === id ? 'selected' : ''} ${id === 'verify' && count ? 'cmms-needs-verify' : ''}`} onClick={() => { setView(id); setStatus(''); }}><Icon size={18}/>{label}<b>{count}</b></button>)}</SlideGroup>
     <div className="panel cmms-controls"><div className="cmms-toolbar"><label className="cmms-search"><Search size={18}/><input aria-label="Search work orders" placeholder="Search jobs…" value={search} onChange={e => setSearch(e.target.value)}/></label><button type="button" className="btn secondary cmms-filter-toggle" aria-expanded={filtersOpen} aria-controls="cmms-filters" aria-label="Filters" onClick={() => setFiltersOpen(v => !v)}><SlidersHorizontal size={18}/>{[plant, location, status].filter(Boolean).length > 0 && <b>{[plant, location, status].filter(Boolean).length}</b>}</button><button className="btn secondary cmms-refresh" disabled={busy} aria-label={busy ? 'Refreshing' : 'Refresh'} onClick={onRefresh}><RefreshCw size={17}/><span>{busy ? 'Refreshing…' : 'Refresh'}</span></button></div>
-      <div className="cmms-filters" id="cmms-filters" data-open={filtersOpen || undefined}><label><span>Plant</span><SmoothSelect required={false} ariaLabel="Plant" placeholder="All plants" items={[{ value: '', label: 'All plants' }, ...(data?.plants || []).map(p => ({ value: p, label: plantLabel(p) }))]} value={plant} onChange={value => { setPlant(value); setLocation(''); }}/></label><label><span>Section / place</span><SmoothSelect required={false} ariaLabel="Place" placeholder="All places" items={[{ value: '', label: 'All places' }, ...locations]} value={location} onChange={setLocation}/></label><label><span>Status</span><SmoothSelect required={false} ariaLabel="Status" placeholder="All statuses" items={[{ value: '', label: 'All statuses' }, ...Object.entries(statuses).filter(([key]) => view === 'all' || (view === 'history' ? finished(key) : view === 'verify' ? key === 'resolved' : !finished(key))).map(([key, label]) => ({ value: key, label }))]} value={status} onChange={setStatus}/></label></div>
+      <div className="cmms-filters" id="cmms-filters" data-open={filtersOpen || undefined}><label><span>Plant</span><SmoothSelect required={false} ariaLabel="Plant" placeholder="All plants" items={[{ value: '', label: 'All plants' }, ...(data?.plants || []).map(p => ({ value: p, label: plantLabel(p) }))]} value={plant} onChange={value => { setPlant(value); setLocation(''); }}/></label><label><span>Section / place</span><SmoothSelect required={false} ariaLabel="Place" placeholder="All places" items={[{ value: '', label: 'All places' }, ...locations]} value={location} onChange={setLocation}/></label><label><span>Status</span><SmoothSelect required={false} ariaLabel="Status" placeholder="All statuses" items={[{ value: '', label: 'All statuses' }, ...Object.entries(statuses).filter(([key]) => view === 'all' || (view === 'history' ? finished(key) : view === 'verify' ? key === 'resolved' : active(key))).map(([key, label]) => ({ value: key, label }))]} value={status} onChange={setStatus}/></label></div>
     </div>
     <div className="cmms-results"><span>{orders.length} {orders.length === 1 ? 'job' : 'jobs'} · {views.find(v => v.id === view).label}</span><small>{data ? `Updated ${stamp(data.fetchedAt)} · Live` : busy ? 'Connecting to CMMS…' : 'Connection setup required'}</small></div>
     {!data && busy && <PageSkeleton variant="grid" label="Connecting to CMMS"/>}
     <div className="cmms-card-grid">{orders.map(order => <button key={order.id} className={`cmms-job-card status-${statusClass(order.status)}`} onClick={() => onOpen(order)} aria-label={`Open ${order.number}, ${statuses[order.status] || order.status}, ${order.machineName}`}>
       <CardPhotos order={order}/>
       <div className="cmms-card-top"><span className="cmms-job-number">{order.number}</span><span className={`cmms-priority priority-${order.priority}`}>{order.priority}</span></div>
-      <div className="cmms-card-glass"><Status status={order.status}/><h2>{order.machineName || order.title || 'Equipment not recorded'}</h2><Place order={order}/><p className="cmms-card-issue">{order.issueDescription || order.title}</p>
+      <div className="cmms-card-glass"><Dates order={order}/><Status status={order.status}/><h2>{order.machineName || order.title || 'Equipment not recorded'}</h2><Place order={order}/><p className="cmms-card-issue">{order.issueDescription || order.title}</p>
       <div className="cmms-card-people"><span><User size={15}/>{order.reportedByName || 'Reporter not recorded'}</span>{order.issueCategoryName && <span><Wrench size={15}/>{order.issueCategoryName}</span>}</div>
-      <div className="cmms-card-foot"><span><Clock3 size={14}/>{stamp(view === 'history' ? order.closedAt || order.updatedAt : order.createdAt)}</span><strong>{order.status === 'resolved' ? 'Verify repair' : view === 'history' ? 'View history' : 'View job'}<ArrowUpRight size={16}/></strong></div></div>
+      <div className="cmms-card-foot"><strong>{order.status === 'resolved' ? 'Verify repair' : view === 'history' ? 'View history' : 'View job'}<ArrowUpRight size={16}/></strong></div></div>
     </button>)}</div>
     {data && !orders.length && <div className="panel empty"><Wrench size={32}/><h3>{view === 'verify' ? 'No repairs awaiting verification' : view === 'history' ? 'No completed jobs here yet' : 'No matching work orders'}</h3><p>{all.length ? 'Try another view, place or search.' : 'Jobs issued by the connected CMMS requester will appear here.'}</p>{(search || plant || location || status) && <button className="btn secondary" onClick={() => { setSearch(''); setPlant(''); setLocation(''); setStatus(''); }}>Clear filters</button>}</div>}
   </section>;
@@ -81,7 +83,7 @@ export function WorkOrderDetailDialog({ order, line, canVerify, loading, error, 
   const activities = [...(order.activities || [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return <dialog ref={ref} className="panel cmms-dialog cmms-detail-dialog" aria-labelledby="cmms-detail-title" onCancel={e => { e.preventDefault(); close(); }}>
     <div className="cmms-dialog-head"><div><span className="eyebrow">WORK ORDER · {order.number}</span><h2 id="cmms-detail-title">{order.machineName || order.title}</h2></div><button className="btn secondary" disabled={!!action} aria-label="Close work order details" onClick={close}><X size={18}/></button></div>
-    <div className="cmms-detail-status"><Status status={order.status}/><span className={`cmms-priority priority-${order.priority}`}>{order.priority}</span></div><Place order={order}/>
+    <div className="cmms-detail-status"><Status status={order.status}/><span className={`cmms-priority priority-${order.priority}`}>{order.priority}</span></div><Dates order={order} full/><Place order={order}/>
     <div className="cmms-detail-tabs" role="group" aria-label="Work order details">{[['overview', 'Details'], ['history', `History (${activities.length})`], ['photos', `Photos (${order.photos?.length || 0})`]].map(([key, label]) => <button aria-pressed={tab === key} className={tab === key ? 'selected' : ''} key={key} onClick={() => setTab(key)}>{label}</button>)}</div>
     {loading && <PageSkeleton variant="list" label="Loading maintenance details"/>}{error && <p className="form-error" role="alert">{error} Details may be outdated.</p>}
     {tab === 'overview' && <>

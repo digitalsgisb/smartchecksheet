@@ -120,3 +120,16 @@ dialog.cmms-dialog .cmms-photos figcaption{color:#627187}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.cmms-card-glass{background:color-mix(in srgb,var(--job-color) 45%,#060a10f0)}}
 @media(max-width:600px){.cmms-job-card{padding:8px}.cmms-card-media{height:260px}.cmms-job-card .cmms-card-top{top:16px;left:16px;right:16px}}
 @media(prefers-reduced-motion:reduce){.cmms-card-media figure{transition:none}}
+
+/* Reported and last update: one row under the photo (and under the status in job details), label small, time large,
+   so both times are found in the same spot on every card. The card footer keeps only the action. */
+.cmms-dates { display:grid; grid-template-columns:1fr 1fr; margin:0 0 10px; border-radius:12px; background:#00000038; box-shadow:inset 0 0 0 1px #ffffff1f; }
+.cmms-dates>div { display:grid; gap:2px; min-width:0; padding:8px 12px; }
+.cmms-dates>div+div { border-left:1px solid #ffffff1f; }
+.cmms-dates dt { font-size:12px; font-weight:600; color:#ffffffb8; }
+.cmms-dates dd { margin:0; font-size:15px; font-weight:750; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+.cmms-job-card .cmms-card-foot { justify-content:flex-end; }
+dialog.cmms-dialog .cmms-dates { margin:4px 0 12px; background:var(--surface-2,#191b1e); box-shadow:inset 0 0 0 1px var(--line,#2f3338); }
+dialog.cmms-dialog .cmms-dates>div+div { border-left-color:var(--line,#2f3338); }
+dialog.cmms-dialog .cmms-dates dt { color:var(--text-3,#959ca6); }
+dialog.cmms-dialog .cmms-dates dd { color:var(--text,#f5f6f7); font-size:14px; }
