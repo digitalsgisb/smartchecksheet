@@ -31,6 +31,15 @@ test('a shift from before the model log gets its models from the Pi model.config
   assert.deepEqual(models, [['D27A', 'L1', 40, at('08:05:00'), at('09:00:00')], ['D74A', 'L2', 40, at('09:00:00'), at('10:00:00')]], 'a resent model is one stretch; other shifts are ignored');
 });
 
+test('the shift the model log was deployed in gets its earlier models from the Pi events', () => {
+  let clock = at('08:00:00'); const db = openStore(':memory:'), log = createProductionLog({ db, now: () => clock });
+  const event = (n, model, lot, time) => db.prepare('INSERT INTO machine_events(line,event_id,envelope) VALUES(?,?,?)').run('SDY1', 'e' + n, JSON.stringify({ event_type: 'model.configured', shift_id: id, occurred_at: new Date(at(time)).toISOString(), payload: { model, lot_number: lot, standard_cycle: 1.2 } }));
+  event(1, 'D27A', 'L1', '08:05:00'); event(2, 'D74A', 'L2', '09:05:00');
+  for (let t = at('10:45:00'); t <= at('11:00:00'); t += 1000) { clock = t; log.observe('SDY1', id, { waterjet: 1 }, meta({ model: 'D74A', lot: 'L2', cycle: 1.1 })); }
+  const models = log.shiftLog('SDY1', id).models.map(m => [m.model, m.lot, m.from, m.to]);
+  assert.deepEqual(models, [['D27A', 'L1', at('08:05:00'), at('09:05:00')], ['D74A', 'L2', at('09:05:00'), at('11:00:00')]], 'the Pi event and the recorded stretch of the same model are one run');
+});
+
 class Broker extends EventEmitter { connected = true; sent = []; subscribe() {} end() {} publish(...args) { this.sent.push(args); args[3]?.(); } message(topic, payload) { this.emit('message', topic, Buffer.from(JSON.stringify(payload)), {}); } }
 test('the OEE board gets per-model forming and waterjet counts next to the shift totals', t => {
   const db = openStore(':memory:'), broker = new Broker();

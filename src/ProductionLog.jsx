@@ -58,11 +58,12 @@ function modelSections(log, from, to) {
   for (const s of log.models || []) { const prev = runs.at(-1); if (prev && prev.model === s.model) prev.parts.push(s); else runs.push({ model: s.model, parts: [s] }); }
   return runs.map((r, i) => ({ model: r.model, parts: r.parts, from: i ? r.parts[0].from : Math.min(from, r.parts[0].from), to: runs[i + 1] ? runs[i + 1].parts[0].from : to })).filter(s => s.to > s.from);
 }
-// Planned pieces of a section by time t: each lot part at its own hourly target, flat through planned stops (rest, planned stop, model change).
+// Planned pieces of a section by time t: each lot part at its model's standard rate (60 / minutes per piece, the fixed-plan
+// rule), flat through planned stops (rest, planned stop, model change). Not the Pi's hourly_plan: it can be the whole-shift target.
 function sectionPlan(log, s, t) {
   const planned = (log.planned || []).map(p => [p.from, p.to]), work = (a, b) => b <= a ? 0 : b - a - planned.reduce((sum, [p, q]) => sum + Math.max(0, Math.min(q, b) - Math.max(p, a)), 0);
-  const fallback = Number(log.shift.plan) > 0 ? Number(log.shift.plan) : Number(log.shift.cycle) > 0 ? 60 / Number(log.shift.cycle) : 0;
-  return s.parts.reduce((sum, p, i) => { const a = i ? p.from : s.from, b = Math.min(t, s.parts[i + 1] ? s.parts[i + 1].from : s.to), rate = Number(p.plan) > 0 ? Number(p.plan) : fallback; return sum + rate * work(a, b) / 3600000; }, 0);
+  const perHour = cycle => Number(cycle) > 0 ? 60 / Number(cycle) : 0, fallback = perHour(log.shift.cycle);
+  return s.parts.reduce((sum, p, i) => { const a = i ? p.from : s.from, b = Math.min(t, s.parts[i + 1] ? s.parts[i + 1].from : s.to), rate = perHour(p.cycle) || fallback; return sum + rate * work(a, b) / 3600000; }, 0);
 }
 
 // Scroll over the graph zooms in and out at the pointer (time axis; the pieces axis follows what is on screen), a mouse drag

@@ -93,13 +93,15 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     const last = db.prepare('SELECT id, model, lot, from_at AS "from", to_at AS "to" FROM production_models WHERE line=? AND shift_id=? ORDER BY from_at DESC, id DESC LIMIT 1').get(line, shiftId);
     return { shiftId, totals, seg: null, meta: '', model: last ? { id: last.id, model: last.model, lot: last.lot || '', from: last.from, to: last.to, savedTo: last.to, savedAt: last.to } : null };
   }
-  // The shift's models in time order. Shifts from before the model log get theirs from the Pi's model.configured events.
+  // The shift's models in time order. Time before the model log began (shifts from before it, or the start of the shift it was
+  // deployed in) gets its models from the Pi's model.configured events.
   function modelStretches(line, shiftId, end) {
-    let rows = db.prepare('SELECT model, lot, plan, cycle, from_at AS "from", to_at AS "to" FROM production_models WHERE line=? AND shift_id=? ORDER BY from_at, id').all(line, shiftId).map(row => ({ ...row, lot: row.lot || '' }));
-    if (!rows.length) rows = db.prepare('SELECT envelope FROM machine_events WHERE line=?').all(line).map(row => { try { return JSON.parse(row.envelope); } catch { return null; } })
+    const recorded = db.prepare('SELECT model, lot, plan, cycle, from_at AS "from", to_at AS "to" FROM production_models WHERE line=? AND shift_id=? ORDER BY from_at, id').all(line, shiftId).map(row => ({ ...row, lot: row.lot || '' }));
+    const logStart = recorded[0]?.from ?? Infinity;
+    let rows = db.prepare('SELECT envelope FROM machine_events WHERE line=?').all(line).map(row => { try { return JSON.parse(row.envelope); } catch { return null; } })
       .filter(e => e?.event_type === 'model.configured' && (e.shift_id || e.payload?.shift_id) === shiftId && e.payload?.model && Number.isFinite(Date.parse(e.occurred_at)))
       .map(e => ({ model: String(e.payload.model), lot: String(e.payload.lot_number || ''), plan: Number(e.payload.target) > 0 ? Number(e.payload.target) : null, cycle: Number(e.payload.standard_cycle) > 0 ? Number(e.payload.standard_cycle) : null, from: Date.parse(e.occurred_at), to: Date.parse(e.occurred_at) }))
-      .sort((a, b) => a.from - b.from);
+      .filter(r => r.from < logStart).sort((a, b) => a.from - b.from).concat(recorded);
     // Same model and lot twice in a row (a resend) is one stretch; each stretch runs until the next one starts.
     rows = rows.filter(r => !noModel.includes(r.model.toUpperCase())).reduce((list, r) => { const prev = list.at(-1); if (prev && prev.model === r.model && prev.lot === r.lot) prev.to = Math.max(prev.to, r.to); else list.push({ ...r }); return list; }, []);
     return rows.map((r, i) => ({ ...r, to: rows[i + 1] ? rows[i + 1].from : Math.max(r.to, end) }));
