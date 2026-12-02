@@ -56,8 +56,8 @@
 
 /* 3. Floating glass tab bar ------------------------------------------------ */
 @media (max-width:760px) {
-  /* Sits above the iPhone home indicator; at least 10px off the bottom on phones without one. */
-  .has-tabbar { --tabbar-gap:max(10px, calc(env(safe-area-inset-bottom) - 4px)); --tabbar:calc(62px + var(--tabbar-gap)); }
+  /* Sits clear of the iPhone home indicator (6px above it); at least 16px off the bottom on phones without one. */
+  .has-tabbar { --tabbar-gap:max(16px, calc(env(safe-area-inset-bottom) + 6px)); --tabbar:calc(62px + var(--tabbar-gap)); }
   .has-tabbar .mobile-tabs { left:max(14px, env(safe-area-inset-left)); right:max(14px, env(safe-area-inset-right)); bottom:var(--tabbar-gap); height:62px;
     padding:5px; gap:0; border:1px solid #ffffff1f; border-radius:31px; isolation:isolate; view-transition-name:tabbar;
     background:color-mix(in srgb, var(--surface-1) 72%, transparent); -webkit-backdrop-filter:blur(24px) saturate(180%); backdrop-filter:blur(24px) saturate(180%);
@@ -224,3 +224,19 @@
   .has-tabbar .page-content:has(.intro-cta) .summary-head h2 { margin:0; font-size:17px; }
   .has-tabbar .page-content:has(.intro-cta) .summary-head .btn { flex:none; min-height:38px; padding:0 12px; font-size:13px; border-radius:19px; }
 }
+
+/* 8. Tab bar shrinks while reading ------------------------------------------
+      Scrolling down (the same signal that slides the header away, set by phoneChrome.js) folds the labels and narrows the bar
+      to its icons; scrolling up, reaching the top, changing page or tapping the bar brings it back. A tap on a shrunk bar
+      opens that tab straight away (MobileTabs). The bubble follows the bar's size through useIndicator's ResizeObserver. */
+@media (max-width:600px) {
+  .has-tabbar .mobile-tabs { transition:left 420ms var(--bar-ease), right 420ms var(--bar-ease), height 420ms var(--bar-ease), padding 420ms var(--bar-ease); --bar-ease:cubic-bezier(.32,.72,0,1); }
+  .has-tabbar .mobile-tabs { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); }
+  .has-tabbar .mobile-tabs button { min-width:0; transition:height 420ms var(--bar-ease), gap 420ms var(--bar-ease); }
+  .has-tabbar .mobile-tabs button>span { display:block; max-height:14px; overflow:hidden; transition:opacity 200ms ease 60ms, filter 200ms ease 60ms, max-height 420ms var(--bar-ease); }
+  html.chrome-hidden .has-tabbar .mobile-tabs { left:max(44px, env(safe-area-inset-left)); right:max(44px, env(safe-area-inset-right)); height:50px; padding:4px; }
+  html.chrome-hidden .has-tabbar .mobile-tabs button { height:40px; gap:0; }
+  html.chrome-hidden .has-tabbar .mobile-tabs button>span { max-height:0; opacity:0; filter:blur(4px); transition:opacity 100ms ease, filter 100ms ease, max-height 420ms var(--bar-ease); }
+  html.chrome-hidden .has-tabbar .mobile-tabs-blob { border-radius:20px; }
+}
+@media (max-width:600px) and (prefers-reduced-motion:reduce) { .has-tabbar .mobile-tabs,.has-tabbar .mobile-tabs button,.has-tabbar .mobile-tabs button>span { transition:none; } }

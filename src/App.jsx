@@ -100,6 +100,8 @@ function MobileTabs({ items, page, go, more, menuOpen }) {
   const down = event => {
     if (event.button > 0) return;
     const nav = event.currentTarget, g = measure(nav), x = event.clientX - g.left;
+    // Shrunk bar (page scrolled down): the tap opens that tab and the bar grows back, no bubble.
+    if (document.documentElement.classList.contains('chrome-hidden')) { document.documentElement.classList.remove('chrome-hidden'); pick(ids[Math.max(0, Math.min(ids.length - 1, Math.floor((x - g.pad) / g.w)))]); return; }
     try { nav.setPointerCapture(event.pointerId); } catch { /* the press still works without capture */ }
     clearTimeout(landing.current); press.current = { id: event.pointerId, start: event.clientX, g };
     // A fresh touch starts the bubble on the current tab and glides it to the finger, so a tap moves it instead of making it jump.
