@@ -1,0 +1,13 @@
+/* Time wheel: the downtime timer's scroll wheel (operator-controls.css), sized for picking a time of day. */
+.time-wheel-frame{max-width:300px;margin:6px auto 0;gap:14px}
+.time-wheel-frame .duration-wheel-column{width:110px}
+.time-wheel-frame .duration-wheel-unit{color:var(--text-3)}
+
+.time-field{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 16px;border-radius:12px;border:1px solid var(--line,#354355);background:var(--surface-2,#1b2532);color:inherit;font:inherit;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;cursor:pointer}
+.time-field svg{color:var(--text-3)}
+.time-field:hover{border-color:var(--text-3)}
+.time-field:focus-visible{outline:3px solid #9dd0ff;outline-offset:2px}
+.time-field-overlay{z-index:140}
+.modal.time-field-sheet{width:min(400px,calc(100vw - 24px));padding:22px 22px 18px;display:flex;flex-direction:column;gap:6px}
+.time-field-sheet h2{margin:0;font-size:20px;text-align:center}
+.time-field-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:10px}

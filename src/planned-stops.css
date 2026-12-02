@@ -31,7 +31,7 @@
 .stop-list li.missed{border-left-style:dashed}.stop-list li.missed em{color:#f2495c}
 
 .stop-form{display:grid;gap:16px}
-.stop-start{display:flex;align-items:center;gap:14px;font-weight:700;white-space:nowrap}
+.stop-start{display:grid;gap:4px;font-weight:700}
 .stop-start input{min-height:56px;font-size:24px;font-weight:800;padding:0 14px;border-radius:12px;font-variant-numeric:tabular-nums}
 .stop-chips{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .stop-chips legend{font-weight:700;margin-bottom:8px;padding:0}
@@ -39,7 +39,7 @@
 .stop-chips button[aria-pressed=true]{background:var(--stop);border-color:var(--stop);color:var(--stop-ink)}
 .stop-chips button:focus-visible,.stop-other input:focus-visible{outline:3px solid var(--stop);outline-offset:2px}
 .stop-other input{width:96px;min-height:48px;border-radius:12px;padding:0 12px;font-size:16px}
-.stop-preview{display:flex;align-items:center;gap:8px;margin:0;font-size:18px;font-weight:750;color:var(--stop);font-variant-numeric:tabular-nums}
+.stop-preview{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;font-size:18px;font-weight:750;color:var(--stop);font-variant-numeric:tabular-nums}
 .stop-preview.bad{color:#f2495c}
 .stop-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
 .stop-actions .btn{flex:1 1 200px}
@@ -82,3 +82,5 @@
 .modal.stop-due .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .modal.stop-due .form-error{background:#fff;color:#a3101f}
 .modal.stop-due p,.modal.stop-due p strong{color:var(--stop-ink)}
+
+.stop-preview small{flex-basis:100%;font-size:15px;font-weight:650}

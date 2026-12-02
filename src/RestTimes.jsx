@@ -3,6 +3,7 @@ import { Check, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { api } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import { cleanRestTable, maxRests, restMinutes } from '../shared/restSchedule.js';
+import { TimeField } from './TimeWheel.jsx';
 import './rest-times.css';
 
 // Settings → Rest times (executive, management, developer). Each shift is drawn as a bar from its start to its end with the
@@ -13,6 +14,8 @@ const minutesOf = t => { const [h, m] = String(t).split(':').map(Number); return
 const span = { day: ['08:00', 495], night: ['16:15', 495], dayOt: ['08:00', 720], nightOt: ['20:00', 720] };
 const offset = (kind, t) => (minutesOf(t) - minutesOf(span[kind][0]) + 1440) % 1440;
 const valid = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+// The last hour of each shift, for the time wheel (a night shift runs past midnight).
+const lastHour = kind => { const m = (minutesOf(span[kind][0]) + span[kind][1] - 1) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:00`; };
 
 function ShiftTrack({ kind, rows }) {
   const [start, length] = span[kind], ticks = [];
@@ -51,9 +54,9 @@ export default function RestTimes({ line }) {
         <header><h2 id={`rest-${key}`}>{label}</h2><span>{hours}</span></header>
         <ShiftTrack kind={key} rows={rows}/>
         <ul>{rows.map(([from, to], i) => <li key={i}>
-          <label><span className="sr-only">{label} rest {i + 1} start</span><input type="time" required value={from} onChange={e => edit(key, r => r.map((row, j) => j === i ? [e.target.value, row[1]] : row))}/></label>
+          <TimeField label={`${label} rest ${i + 1} start`} value={from} from={span[key][0]} to={lastHour(key)} onChange={next => edit(key, r => r.map((row, j) => j === i ? [next, row[1]] : row))}/>
           <span aria-hidden="true">to</span>
-          <label><span className="sr-only">{label} rest {i + 1} end</span><input type="time" required value={to} onChange={e => edit(key, r => r.map((row, j) => j === i ? [row[0], e.target.value] : row))}/></label>
+          <TimeField label={`${label} rest ${i + 1} end`} value={to} from={span[key][0]} to={lastHour(key)} onChange={next => edit(key, r => r.map((row, j) => j === i ? [row[0], next] : row))}/>
           <em>{valid(from) && valid(to) && restMinutes([from, to]) > 0 ? `${restMinutes([from, to])} min` : ''}</em>
           <button type="button" className="icon-btn" aria-label={`Remove ${label} rest ${from} to ${to}`} onClick={() => edit(key, r => r.filter((_, j) => j !== i))}><Trash2 size={18}/></button>
         </li>)}</ul>

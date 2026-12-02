@@ -23,3 +23,4 @@
 .rest-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
 .rest-times .form-error{margin-top:16px}
 @media(max-width:600px){.rest-kind{padding:16px}.rest-kind li{gap:6px}.rest-kind li label{flex:1;min-width:0}.rest-kind li input{width:100%;min-width:0;font-size:16px;padding:6px}.rest-kind li em{flex:none;font-size:12px}.rest-actions .btn{flex:1}}
+.rest-kind li .time-field{min-height:48px;font-size:19px;padding:0 12px}@media(max-width:600px){.rest-kind li .time-field{flex:1;min-width:0;justify-content:center;font-size:17px;padding:0 8px}.rest-kind li .time-field svg{display:none}}

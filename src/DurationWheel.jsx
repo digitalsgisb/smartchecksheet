@@ -5,7 +5,7 @@ const HOURS = Array.from({ length: 25 }, (_, index) => index);
 const MINUTES = Array.from({ length: 60 }, (_, index) => index);
 const ZERO_MINUTES = [0];
 
-const WheelColumn = memo(function WheelColumn({ label, values, value, onChange }) {
+export const WheelColumn = memo(function WheelColumn({ label, values, value, onChange }) {
   const wheel = useRef(null);
   const lastValue = useRef(null);
   const scrollTarget = useRef(null);
