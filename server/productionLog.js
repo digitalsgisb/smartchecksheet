@@ -106,6 +106,17 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     rows = rows.filter(r => !noModel.includes(r.model.toUpperCase())).reduce((list, r) => { const prev = list.at(-1); if (prev && prev.model === r.model && prev.lot === r.lot) prev.to = Math.max(prev.to, r.to); else list.push({ ...r }); return list; }, []);
     return rows.map((r, i) => ({ ...r, to: rows[i + 1] ? rows[i + 1].from : Math.max(r.to, end) }));
   }
+  // When the shift was actually started (the Pi's shift.started event, else the server's own "Shift started" note) and who sent
+  // the shift form. Before it the Pi has no shift to record under, so the graph shows that stretch as "not started", not "no data".
+  function shiftStart(line, shiftId, info) {
+    let at = db.prepare('SELECT envelope FROM machine_events WHERE line=?').all(line).map(row => { try { return JSON.parse(row.envelope); } catch { return null; } })
+      .filter(e => e?.event_type === 'shift.started' && (e.shift_id || e.payload?.shift_id) === shiftId).map(e => Date.parse(e.occurred_at)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+    if (!Number.isFinite(at)) { try { at = Date.parse(db.prepare("SELECT MIN(at) AS at FROM shift_log WHERE line=? AND shift_id=? AND title IN ('Shift started','Queued shift started')").get(line, shiftId)?.at); } catch { at = NaN; } }
+    if (!Number.isFinite(at)) return null;
+    const form = db.prepare("SELECT payload FROM commands WHERE line=? AND kind='shift' AND status NOT IN ('rejected','failed') AND created_at<=? ORDER BY created_at DESC LIMIT 5").all(line, new Date(at + 300000).toISOString())
+      .map(row => { try { return JSON.parse(row.payload); } catch { return {}; } }).find(p => p.date === info.date && p.shift === info.shift);
+    return { at, by: form?.actor || '' };
+  }
   // values: { output, forming, waterjet } running totals for the shift; meta: { date, shift, startAt, endAt, cycle, model, plan }.
   function observe(line, shiftId, values, meta = {}) {
     if (!shiftId || shiftId === 'NO PROD') return;
@@ -167,7 +178,7 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     const firstData = coverage[0]?.from, lastData = coverage.at(-1)?.to;
     if (Number.isFinite(firstData) && (modes[0] ? modes[0].from - firstData > holeMs : true)) modes.unshift({ mode: 'NOT RECORDED', from: firstData, to: modes[0] ? modes[0].from : lastData, then: modes[0] ? modes[0].mode : live ? 'now' : 'no data' });
     const end = live ? now() : Math.max(lastData || 0, ...ticks.map(t => t.at));
-    const result = { line, shift: { ...info }, live, coverage, modes, models: modelStretches(line, shiftId, end), planned: modes.filter(s => plannedModes.includes(s.mode)), counters: {}, gaps: [], gapRule };
+    const result = { line, shift: { ...info }, live, coverage, modes, models: modelStretches(line, shiftId, end), started: shiftStart(line, shiftId, info), planned: modes.filter(s => plannedModes.includes(s.mode)), counters: {}, gaps: [], gapRule };
     for (const key of Object.keys(counters)) {
       const own = ticks.filter(t => t.counter === key);
       if (!own.some(t => t.qty > 0)) continue;

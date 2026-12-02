@@ -54,3 +54,13 @@ test('the OEE board gets per-model forming and waterjet counts next to the shift
   live({ model: 'D74A', product_count: 4, forming_output: 76, waterjet_output: 71 });
   assert.deepEqual([workspace.snapshot().live.modelForming, workspace.snapshot().live.modelWaterjet, workspace.snapshot().live.waterjet], [5, 4, 71], 'a new model starts from 0; shift totals carry on');
 });
+
+test('the production log says when the shift was started and who sent the shift form', () => {
+  let clock = at('08:20:00'); const db = openStore(':memory:'), log = createProductionLog({ db, now: () => clock });
+  for (let t = at('08:18:30'); t <= at('08:20:00'); t += 1000) { clock = t; log.observe('SDY1', id, { waterjet: 0 }, meta({})); }
+  assert.equal(log.shiftLog('SDY1', id).started, null, 'nothing known yet');
+  db.prepare('INSERT INTO commands(id,kind,status,created_at,payload,line) VALUES(?,?,?,?,?,?)').run('c1', 'shift', 'acknowledged', new Date(at('08:17:50')).toISOString(), JSON.stringify({ id: '20261202-Day-SDY1', date: '2026-12-02', shift: 'Day', actor: 'Aina' }), 'SDY1');
+  db.prepare('INSERT INTO commands(id,kind,status,created_at,payload,line) VALUES(?,?,?,?,?,?)').run('c0', 'shift', 'rejected', new Date(at('08:17:40')).toISOString(), JSON.stringify({ date: '2026-12-02', shift: 'Day', actor: 'Wrong' }), 'SDY1');
+  db.prepare('INSERT INTO machine_events(line,event_id,envelope) VALUES(?,?,?)').run('SDY1', 's1', JSON.stringify({ event_type: 'shift.started', shift_id: id, occurred_at: new Date(at('08:18:05')).toISOString(), payload: {} }));
+  assert.deepEqual(log.shiftLog('SDY1', id).started, { at: at('08:18:05'), by: 'Aina' });
+});

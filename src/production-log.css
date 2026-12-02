@@ -179,3 +179,9 @@
 .production-chart .model-divider{stroke:var(--text-3);stroke-width:1;stroke-dasharray:4 4}
 .production-tooltip .model-tip{font-weight:700}
 .hour-col .hour-model{font-size:11px;font-weight:600;color:var(--text-2);text-align:center;line-height:1.2;overflow-wrap:anywhere}
+/* Shift start: the card says when the shift form was sent; the graph marks it with a line (late starts only). */
+.production-stats .production-started.late{border-color:var(--warn,#ff9830)}
+.production-stats .production-started.late small{color:var(--warn,#ff9830);font-weight:650}
+.shift-start-mark line{stroke:var(--text-2);stroke-width:1.5;stroke-dasharray:4 3}
+.shift-start-mark text{fill:var(--text-2);font-size:12px;font-weight:700;paint-order:stroke;stroke:var(--surface,#111);stroke-width:3px}
+.production-stats .production-plan small b{color:var(--danger);font-weight:650}
