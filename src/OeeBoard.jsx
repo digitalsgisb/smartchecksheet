@@ -1,12 +1,14 @@
 import { memo, useEffect, useState } from 'react';
 import './oee-board.css';
+import { modeColors, loadingColor } from '../shared/modeColors.js';
 
 // Live OEE for one line: a one-to-one copy of the Grafana "ABB2 Smart Dashboard" (same 24-column grid positions,
 // colours, titles and units), fed by the Python payload the server already receives. Formula in shared/oee.js.
 export const C = { green: '#73BF69', yellow: '#FADE2A', red: '#F2495C', orange: '#FF9830', blue: '#5794F2', darkRed: '#C4162A', semiDarkRed: '#E02F44', darkGreen: '#37872D', darkBlue: '#1F60C4', darkYellow: '#E0B400', lightGreen: '#96D98D', lightBlue: '#8AB8FF', lightRed: '#FF7383', formingTeal: '#0F6E78', waterjetTeal: '#16838E', superLightBlue: '#C0D8FF', semiDarkOrange: '#FF780A', white: '#FFFFFF' };
-export const statuses = [['Running', C.green], ['Loading', C.yellow], ['Waiting', C.red], ['Rest', C.orange], ['Down', C.darkRed], ['Planned Stop', C.semiDarkRed], ['Model Change', C.blue], ['Fill Shift', C.darkRed]];
+// Status colours follow shared/modeColors.js (rest yellow, loading orange, planned stop blue, model change purple), not Grafana's.
+export const statuses = [['Running', C.green], ['Loading', loadingColor], ['Waiting', C.red], ['Rest', modeColors.REST], ['Down', C.darkRed], ['Planned Stop', modeColors['PLANNED STOP']], ['Model Change', modeColors['MODEL CHANGE']], ['Fill Shift', C.darkRed]];
 export const oeeColor = v => v >= 100 ? C.darkGreen : v >= 80 ? '#EF843C' : v >= 70 ? '#6ED0E0' : v >= 50 ? '#EAB839' : C.darkRed;
-const lightBackgrounds = [C.yellow, C.white, C.superLightBlue, '#6ED0E0', '#EAB839', '#EF843C', C.orange];
+const lightBackgrounds = [C.yellow, modeColors.REST, C.white, C.superLightBlue, '#6ED0E0', '#EAB839', '#EF843C', C.orange];
 const trim = text => text.replace(/\.0+$/, '');
 // Grafana's "s" unit with 1 decimal: 0 s, 45.3 s, 38.2 mins, 1.6 hours.
 export function seconds(value) {
@@ -88,9 +90,9 @@ export default function OeeBoard({ state, history = true }) {
       <Tile title="Performance" x={20} y={15} w={2} h={6} color={C.darkYellow} value={pct(k.performance)} unit="%"/>
       <Tile title="Quality" x={22} y={15} w={2} h={6} color={C.darkBlue} value={pct(k.quality)} unit="%"/>
       <Tile title="Machine Down Time" x={0} y={17} w={3} h={5} color={C.darkRed} value={seconds(t.downtime)[0]} unit={seconds(t.downtime)[1]}/>
-      <Tile title="Rest Time" x={3} y={17} w={3} h={5} color={C.orange} value={seconds(t.rest)[0]} unit={seconds(t.rest)[1]}/>
+      <Tile title="Rest Time" x={3} y={17} w={3} h={5} color={modeColors.REST} value={seconds(t.rest)[0]} unit={seconds(t.rest)[1]}/>
       <Tile title="Planned Stop Time" x={6} y={17} w={3} h={5} color={C.darkBlue} value={seconds(t.plannedStop)[0]} unit={seconds(t.plannedStop)[1]}/>
-      <Tile title="Model Change Time" x={9} y={17} w={3} h={5} color={C.superLightBlue} value={seconds(t.modelChange)[0]} unit={seconds(t.modelChange)[1]}/>
+      <Tile title="Model Change Time" x={9} y={17} w={3} h={5} color={modeColors['MODEL CHANGE']} value={seconds(t.modelChange)[0]} unit={seconds(t.modelChange)[1]}/>
       <Tile title="Standard Cycle Time" x={12} y={19} w={6} h={3} color={C.white} value={(Number(live.standardCycle) || 0).toFixed(2)} unit="min/pcs" flat/>
       <section className="oee-g oee-clock" style={at(18, 21, 6, 5)}><h3>Time</h3><div><Clock/></div></section>
       <Tile title="Total Real Operating Time" x={0} y={22} w={4} h={4} color={C.darkGreen} value={seconds(t.totalRealOperating)[0]} unit={seconds(t.totalRealOperating)[1]}/>

@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Downlo
 import { api, lineUrl } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import './production-log.css';
+import { modeColors, modeNames } from '../shared/modeColors.js';
 
 // Production log: when each piece came out, as hourly bars and a running-total line per counter, with stops (gaps) shaded and listed.
 // Tapping an hour filters the page to that hour. Time the server received nothing is hatched grey ("No data"), never shown as a stop.
@@ -26,10 +27,11 @@ const planAt = (hours, t) => hours.reduce((sum, h) => { const rate = h.inProgres
 const limitFor = (cycle, rule) => Number(cycle) > 0 ? Math.round(cycle * 60 * rule.cycleMultiple) : rule.fallbackSeconds;
 const ends = { piece: 'Production restarted', now: 'Still stopped', 'no data': 'No data after this' };
 // State log: the line's live mode. Planned ones (rest, planned stop, model change) keep the plan flat.
-const stateNames = { NORMAL: 'Normal', DOWN: 'Down', REST: 'Rest', 'PLANNED STOP': 'Planned stop', 'MODEL CHANGE': 'Model change', 'NOT RECORDED': 'Not recorded' };
+// Colours: shared/modeColors.js, the same as the graph bands. DELAY: running but no piece for a minute or more.
+const stateNames = { NORMAL: 'Normal', ...modeNames, 'NOT RECORDED': 'Not recorded' };
 const stateName = mode => stateNames[mode] || mode.charAt(0) + mode.slice(1).toLowerCase();
-const stateKind = mode => mode === 'NORMAL' ? 'normal' : mode === 'DOWN' ? 'down' : mode === 'NOT RECORDED' ? 'unrecorded' : 'planned';
-const StateChip = ({ mode }) => <span className={`state-chip ${stateKind(mode)}`}><i/>{stateName(mode)}</span>;
+const stateKind = mode => mode === 'NORMAL' ? 'normal' : mode === 'NOT RECORDED' ? 'unrecorded' : modeColors[mode] ? 'coloured' : 'planned';
+const StateChip = ({ mode }) => <span className={`state-chip ${stateKind(mode)}`}><i style={modeColors[mode] ? { background: modeColors[mode] } : undefined}/>{stateName(mode)}</span>;
 const ago = s => s < 60 ? 'under a minute ago' : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${minutes(s)} ago`;
 const hourLabel = h => `${clock(h.from, false)} – ${clock(h.to, false)}`;
 // Piece times to the second: "45 s", "3 min 40 s"; longer ones in whole minutes.
@@ -75,7 +77,7 @@ function Chart({ log, shown, focus, range }) {
   // The pieces axis covers what is on screen: each line's level at the left edge and every step inside the window.
   const visible = lines.flatMap(l => [view ? valueAt(l, x0) : l.start, ...l.pts.filter(p => !view || p.at >= x0 && p.at <= x1).map(p => p.total)]);
   const yMax = Math.max(1, ...visible, ...planPts.map(p => p.total)), lowest = view ? Math.min(...visible, ...planPts.map(p => p.total)) : range ? 0 : Math.min(...lines.map(l => l.start), ...(planPts.length ? [0] : []));
-  const h = 300, m = { l: 48, r: 16, t: 12, b: 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
+  const h = 300, m = { l: 48, r: 16, t: 30, b: 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
   const step = Math.max(1, Math.ceil((yMax - Math.min(lowest, yMax - 1)) / 4)), yMin = Math.floor(Math.max(0, lowest) / step) * step;
   const sx = t => m.l + (t - x0) / Math.max(1, x1 - x0) * iw, sy = v => m.t + ih - (v - yMin) / Math.max(1, yMax - yMin) * ih;
   const yTicks = Array.from({ length: Math.floor((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
@@ -87,6 +89,9 @@ function Chart({ log, shown, focus, range }) {
   const clip = ([a, b]) => [Math.max(a, x0), Math.min(b, x1)];
   const path = l => `M${sx(l.from).toFixed(1)},${sy(l.start).toFixed(1)}` + l.pts.map(p => `H${sx(p.at).toFixed(1)}V${sy(p.total).toFixed(1)}`).join('') + `H${sx(bx1).toFixed(1)}`;
   const gaps = log.gaps.filter(g => shown.includes(g.counter) && g.to > x0 && g.from < x1);
+  // Line states as coloured bands (rest, planned stop, down, delay, model change), labelled in the strip above the plot.
+  const bands = (log.modes || []).filter(s => modeColors[s.mode] && s.to > x0 && s.from < x1).map(s => ({ ...s, a: Math.max(s.from, x0), b: Math.min(s.to, x1) }));
+  const upcoming = (log.rests || []).find(r => r.to > Date.now());
   // Each slow piece (one-hour view, or zoomed in to an hour or less; across a whole shift it would paint most of the line): the wait before it is drawn amber.
   // Only the main counter's (waterjet on Sendayan, the count the summary uses): forming and waterjet trail each other by a piece, so both would overlap.
   const showSlow = range || view && x1 - x0 <= 3600000, slowKey = shown.includes(mainKey(log, shown)) ? mainKey(log, shown) : shown[0];
@@ -115,7 +120,7 @@ function Chart({ log, shown, focus, range }) {
     if (drag.current) { const g = geo.current, span = g.x1 - g.x0, shift = (drag.current.px - px) / g.iw * span, from = Math.min(g.bx1 - span, Math.max(g.bx0, drag.current.from + shift)); setView({ from, to: from + span }); return setHover(null); }
     if (px < m.l || px > m.l + iw) return setHover(null);
     const t = x0 + (px - m.l) / iw * (x1 - x0);
-    setHover({ px, t, totals: lines.map(l => [l.key, l.label, valueAt(l, t)]), plan: planPts.length ? Math.round(planAt(hours, t) - planBase) : null, gap: gaps.find(g => g.from <= t && g.to >= t), hole: holes.some(([a, b]) => a <= t && b >= t), slow: slows.find(s => s.a <= t && s.to >= t) });
+    setHover({ px, t, band: bands.find(s => s.from <= t && s.to >= t), totals: lines.map(l => [l.key, l.label, valueAt(l, t)]), plan: planPts.length ? Math.round(planAt(hours, t) - planBase) : null, gap: gaps.find(g => g.from <= t && g.to >= t), hole: holes.some(([a, b]) => a <= t && b >= t), slow: slows.find(s => s.a <= t && s.to >= t) });
   }
   function down(event) {
     if (view && event.pointerType === 'mouse' && event.button === 0) { drag.current = { px: event.clientX - event.currentTarget.getBoundingClientRect().left, from: x0 }; event.currentTarget.setPointerCapture(event.pointerId); return; }
@@ -124,21 +129,24 @@ function Chart({ log, shown, focus, range }) {
   const up = () => { drag.current = null; };
   return <div className={`production-chart${view ? ' zoomed' : ''}`} ref={box}>
     <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={move} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
-      <defs><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
+      <defs><pattern id={`${clipId}-delay`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill={modeColors.DELAY} fillOpacity=".5"/><line x1="0" y1="0" x2="0" y2="8" stroke={modeColors.DELAY} strokeWidth="4"/></pattern><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
       {yTicks.map(v => <g key={v}><line x1={m.l} x2={m.l + iw} y1={sy(v)} y2={sy(v)} className="grid"/><text x={m.l - 8} y={sy(v) + 4} textAnchor="end" className="axis">{v}</text></g>)}
       {(edges ? [x0, x1] : xTicks).map((t, i) => <text key={t} x={sx(t)} y={h - 8} textAnchor={edges ? (i ? 'end' : 'start') : 'middle'} className="axis">{clock(t, seconds)}</text>)}
       <g clipPath={`url(#${clipId})`}><g className="chart-reveal">
         {holes.map(clip).filter(([a, b]) => b > a).map(([a, b]) => <rect key={a} x={sx(a)} y={m.t} width={Math.max(1, sx(b) - sx(a))} height={ih} fill="url(#nodata-hatch)"/>)}
+        {bands.map(s => <rect key={'band' + s.from} x={sx(s.a)} y={m.t} width={Math.max(1, sx(s.b) - sx(s.a))} height={ih} fill={s.mode === 'DELAY' ? `url(#${clipId}-delay)` : modeColors[s.mode]} className="mode-band"/>)}
         {gaps.map(g => { const [a, b] = clip([g.from, g.to]); return <rect key={g.counter + g.from} x={sx(a)} y={m.t} width={Math.max(2, sx(b) - sx(a))} height={ih} className={`gap${focus === g.counter + g.from ? ' focused' : ''}`}/>; })}
         {planPts.length > 1 && <polyline points={planPts.map(p => `${sx(p.at).toFixed(1)},${sy(p.total).toFixed(1)}`).join(' ')} className="plan-line"/>}
         {lines.map(l => <path key={l.key} d={path(l)} fill="none" stroke={colors[l.key]} strokeWidth="2" strokeLinejoin="round"/>)}
         {slows.map(s => <line key={s.key + s.to} x1={sx(s.a)} x2={sx(s.to)} y1={sy(s.level)} y2={sy(s.level)} className="slow-run"/>)}
         {slows.filter(s => sx(s.to) - sx(s.a) > 58).map(s => <text key={'t' + s.key + s.to} x={(sx(s.a) + sx(s.to)) / 2} y={sy(s.level) - 7} textAnchor="middle" className="slow-label">{dur(s.seconds)}</text>)}
       </g></g>
+      <g className="mode-strip">{bands.map(s => { const w = sx(s.b) - sx(s.a), mins = Math.round((s.to - s.from) / 60000), text = w > 110 ? `${modeNames[s.mode]} ${mins} min` : w > 52 ? modeNames[s.mode] : ''; return <g key={'strip' + s.from}><rect x={sx(s.a)} y={6} width={Math.max(2, w)} height={18} rx={4} fill={s.mode === 'DELAY' ? `url(#${clipId}-delay)` : modeColors[s.mode]}/>{text && <text x={sx(s.a) + 6} y={19} className={`mode-strip-label${s.mode === 'REST' ? ' dark' : ''}`}>{text}</text>}</g>; })}</g>
       {hover && <line x1={hover.px} x2={hover.px} y1={m.t} y2={m.t + ih} className="crosshair"/>}
     </svg>
     {view && <button type="button" className="btn secondary chart-reset" onClick={() => setView(null)}>Reset zoom</button>}
-    {hover && <div className="production-tooltip" style={{ left: Math.min(hover.px + 12, width - 190) }}><strong>{clock(hover.t)}</strong>{hover.totals.map(([key, label, total]) => <span key={key}><i style={{ background: colors[key] }}/>{label}: {total} pcs</span>)}{hover.plan != null && <span><i className="legend-plan-line"/>Plan: {hover.plan} pcs</span>}{hover.gap && <em className="gap-text">Stopped {minutes(hover.gap.seconds)} ({clock(hover.gap.from, false)} – {clock(hover.gap.to, false)})</em>}{hover.slow && <em className="slow-text">This piece took {dur(hover.slow.seconds)}, cycle {cycleText(hover.slow.cycle)}</em>}{hover.hole && <em>No data received</em>}</div>}
+    {log.live && !range && upcoming && <span className="next-rest"><i/>{upcoming.from <= Date.now() ? 'Rest until' : 'Next rest'} {upcoming.from <= Date.now() ? clock(upcoming.to, false) : `${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`}</span>}
+    {hover && <div className="production-tooltip" style={{ left: Math.min(hover.px + 12, width - 190) }}><strong>{clock(hover.t)}</strong>{hover.band && <span className="mode-tip"><i style={{ background: modeColors[hover.band.mode] }}/>{modeNames[hover.band.mode]} {clock(hover.band.from, false)} – {clock(hover.band.to, false)} ({minutes(Math.round((hover.band.to - hover.band.from) / 1000))})</span>}{hover.totals.map(([key, label, total]) => <span key={key}><i style={{ background: colors[key] }}/>{label}: {total} pcs</span>)}{hover.plan != null && <span><i className="legend-plan-line"/>Plan: {hover.plan} pcs</span>}{hover.gap && <em className="gap-text">Stopped {minutes(hover.gap.seconds)} ({clock(hover.gap.from, false)} – {clock(hover.gap.to, false)})</em>}{hover.slow && <em className="slow-text">This piece took {dur(hover.slow.seconds)}, cycle {cycleText(hover.slow.cycle)}</em>}{hover.hole && <em>No data received</em>}</div>}
   </div>;
 }
 

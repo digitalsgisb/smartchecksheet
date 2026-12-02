@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react';
+import { Check, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { api } from './api.js';
+import { PageSkeleton } from './ui.jsx';
+import { cleanRestTable, maxRests, restMinutes } from '../shared/restSchedule.js';
+import './rest-times.css';
+
+// Settings → Rest times (executive, management, developer). Each shift is drawn as a bar from its start to its end with the
+// rests on it in rest yellow, so a typo (16:15 instead of 12:15) shows at once. Saving applies straight away, also to the
+// running shift; a rest already under way keeps its end.
+const when = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' });
+const minutesOf = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+const span = { day: ['08:00', 495], night: ['16:15', 495], dayOt: ['08:00', 720], nightOt: ['20:00', 720] };
+const offset = (kind, t) => (minutesOf(t) - minutesOf(span[kind][0]) + 1440) % 1440;
+const valid = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+
+function ShiftTrack({ kind, rows }) {
+  const [start, length] = span[kind], ticks = [];
+  for (let m = 60 - minutesOf(start) % 60; m < length; m += 60) ticks.push(m);
+  return <div className="rest-track" aria-hidden="true">
+    {ticks.map(m => <i key={m} style={{ left: `${m / length * 100}%` }} data-hour={String((minutesOf(start) + m) / 60 % 24).padStart(2, '0')}/>)}
+    {rows.filter(([a, b]) => valid(a) && valid(b)).map(([a, b], i) => { const left = offset(kind, a), width = restMinutes([a, b]); return left + width <= length && width > 0 ? <b key={i} style={{ left: `${left / length * 100}%`, width: `${width / length * 100}%` }}/> : null; })}
+  </div>;
+}
+
+export default function RestTimes({ line }) {
+  const [data, setData] = useState(null), [draft, setDraft] = useState(null), [also, setAlso] = useState([]);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
+  async function load() { try { const next = await api('/rest-times'); setData(next); const own = next.lines.find(l => l.line === line); setDraft(own ? structuredClone(own.table) : null); setAlso([]); } catch (e) { setError(e.message); } }
+  useEffect(() => { setData(null); setError(''); setSaved(''); load(); }, [line]);
+  if (error && !data) return <div className="page-content"><div className="form-error">{error}</div></div>;
+  if (!data) return <PageSkeleton variant="table" label="Loading rest times"/>;
+  const own = data.lines.find(l => l.line === line);
+  if (!own || !draft) return <div className="page-content"><p className="hint">{line} is not one of your lines.</p></div>;
+  const others = data.lines.map(l => l.line).filter(l => l !== line);
+  const edit = (kind, change) => { setSaved(''); setError(''); setDraft(d => ({ ...d, [kind]: change(d[kind]) })); };
+  let problem = ''; try { cleanRestTable(draft); } catch (e) { problem = e.message; }
+  const changed = JSON.stringify(draft) !== JSON.stringify(own.table);
+  async function save(event) {
+    event.preventDefault(); if (busy || problem) return;
+    setBusy(true); setError('');
+    try { const targets = [line, ...also]; await api('/rest-times', { lines: targets, table: draft }, 'PUT'); setSaved(targets.length > 1 ? `Saved for ${targets.join(', ')}.` : 'Saved. The line follows the new times now.'); await load(); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  return <form className="rest-times" onSubmit={save}>
+    <div className="page-intro"><div><h1>Rest times · {line}</h1><p>Rest starts and ends by itself at these times. Output keeps counting; the plan and operating time stop.</p></div></div>
+    <p className="rest-times-source">{own.custom ? <><Check size={15}/>Saved by {own.updatedBy} · {when(own.updatedAt)}</> : 'Standard times for this line'}</p>
+    <div className="rest-kinds">{data.kinds.map(({ key, label, hours }) => {
+      const rows = draft[key];
+      return <section key={key} className="panel rest-kind" aria-labelledby={`rest-${key}`}>
+        <header><h2 id={`rest-${key}`}>{label}</h2><span>{hours}</span></header>
+        <ShiftTrack kind={key} rows={rows}/>
+        <ul>{rows.map(([from, to], i) => <li key={i}>
+          <label><span className="sr-only">{label} rest {i + 1} start</span><input type="time" required value={from} onChange={e => edit(key, r => r.map((row, j) => j === i ? [e.target.value, row[1]] : row))}/></label>
+          <span aria-hidden="true">to</span>
+          <label><span className="sr-only">{label} rest {i + 1} end</span><input type="time" required value={to} onChange={e => edit(key, r => r.map((row, j) => j === i ? [row[0], e.target.value] : row))}/></label>
+          <em>{valid(from) && valid(to) && restMinutes([from, to]) > 0 ? `${restMinutes([from, to])} min` : ''}</em>
+          <button type="button" className="icon-btn" aria-label={`Remove ${label} rest ${from} to ${to}`} onClick={() => edit(key, r => r.filter((_, j) => j !== i))}><Trash2 size={18}/></button>
+        </li>)}</ul>
+        {!rows.length && <p className="hint">No rest in this shift.</p>}
+        {rows.length < maxRests && <button type="button" className="text-btn rest-add" onClick={() => edit(key, r => [...r, r.length ? [r.at(-1)[1], r.at(-1)[1]] : [span[key][0], span[key][0]]])}><Plus size={16}/>Add rest</button>}
+      </section>;
+    })}</div>
+    {others.length > 0 && <fieldset className="rest-also"><legend>Also use these times on</legend>{others.map(other => <label key={other}><input type="checkbox" checked={also.includes(other)} onChange={e => setAlso(a => e.target.checked ? [...a, other] : a.filter(x => x !== other))}/>{other}</label>)}<button type="button" className="text-btn" onClick={() => setAlso(also.length === others.length ? [] : others)}>{also.length === others.length ? 'None' : 'All lines'}</button></fieldset>}
+    {(problem || error) && <div className="form-error" role="alert">{problem || error}</div>}
+    {saved && <p className="list-success" role="status"><Check size={16}/>{saved}</p>}
+    <div className="rest-actions">
+      <button type="submit" className="btn primary" disabled={busy || !!problem || !changed && !also.length}><Save size={18}/>{busy ? 'Saving…' : 'Save rest times'}</button>
+      <button type="button" className="btn secondary" disabled={busy || JSON.stringify(draft) === JSON.stringify(own.defaults)} onClick={() => { setSaved(''); setDraft(structuredClone(own.defaults)); }}><RotateCcw size={18}/>Standard times</button>
+    </div>
+  </form>;
+}

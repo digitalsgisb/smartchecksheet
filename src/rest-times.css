@@ -1,0 +1,25 @@
+/* Rest times editor: each shift is a track from start to end, rests in rest yellow on it. */
+.rest-times{max-width:1100px}
+.rest-times-source{display:flex;align-items:center;gap:6px;margin:-6px 0 18px;color:var(--text-2);font-size:14px}
+.rest-kinds{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));align-items:start}
+.rest-kind{padding:20px 22px;min-width:0}
+.rest-kind>header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
+.rest-kind h2{margin:0;font-size:20px}.rest-kind>header span{color:var(--text-2);font-variant-numeric:tabular-nums}
+.rest-track{position:relative;height:34px;margin:0 0 26px;border-radius:8px;background:var(--surface-3)}
+.rest-track i{position:absolute;top:0;bottom:0;width:1px;background:var(--line-strong)}
+.rest-track i::after{content:attr(data-hour);position:absolute;top:38px;left:0;transform:translateX(-50%);font-size:11px;color:var(--text-3);font-style:normal}
+.rest-track b{position:absolute;top:0;bottom:0;min-width:3px;border-radius:6px;background:#ffda32;box-shadow:0 0 0 2px var(--surface-1)}
+.rest-kind ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.rest-kind li{display:flex;align-items:center;gap:10px;min-width:0}
+.rest-kind li input{min-height:48px;font-size:18px;padding:6px 10px;font-variant-numeric:tabular-nums}
+.rest-kind li>span{color:var(--text-3)}
+.rest-kind li em{flex:1;font-style:normal;color:var(--text-2);font-size:14px}
+.rest-kind .icon-btn{color:#ff9ea5}
+.rest-add{display:inline-flex;align-items:center;gap:6px;margin-top:12px}
+.rest-also{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:20px 0 0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-m)}
+.rest-also legend{padding:0 6px;color:var(--text-2);font-size:14px}
+.rest-also label{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600}
+.rest-also input{width:20px;height:20px}
+.rest-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.rest-times .form-error{margin-top:16px}
+@media(max-width:600px){.rest-kind{padding:16px}.rest-kind li{gap:6px}.rest-kind li label{flex:1;min-width:0}.rest-kind li input{width:100%;min-width:0;font-size:16px;padding:6px}.rest-kind li em{flex:none;font-size:12px}.rest-actions .btn{flex:1}}

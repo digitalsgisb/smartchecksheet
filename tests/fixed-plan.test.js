@@ -23,7 +23,7 @@ test('the hourly plan is fixed from the first minute and only planned time lower
 
 test('a manual line shows the fixed plan, ignores machine downtime, lowers it for a planned stop and splits a model change', t => {
   t.mock.timers.enable({ apis: ['Date'], now: my('10:05:00') });
-  const db = openStore(':memory:'), line = createManualWorkspace({ db, line: 'LM' });
+  const db = openStore(':memory:'), line = createManualWorkspace({ db, line: 'LM', restWindows: () => [{ from: my('11:10:00'), to: my('11:30:00') }] });
   line.action('shift', { date: '2026-11-24', shift: 'Day', overtime: true, supervisor: 'S', leader: 'L', forming: ['A'], waterjet: ['B'], assembly: ['C'], quality: 'Q' }, 'Leader');
   line.action('setup', { model: 'D27A', lot: 'L1', plan: 60, cycle: 1 }, 'Leader');
   assert.equal(line.snapshot().live.plan, 60);
@@ -42,7 +42,7 @@ test('a manual line shows the fixed plan, ignores machine downtime, lowers it fo
   state = line.snapshot();
   assert.deepEqual(state.hourly.at(-1).model, 'D74A'); assert.equal(state.hourly.at(-1).plan, 20);
   assert.equal(state.live.plan, 30, 'the next hour starts with its full plan');
-  t.mock.timers.setTime(my('11:10:00')); line.action('mode', { mode: 'REST' }, 'Leader');
-  t.mock.timers.setTime(my('11:30:00')); line.action('mode', { mode: 'NORMAL' }, 'Leader'); line.tick();
+  t.mock.timers.setTime(my('11:10:00')); line.tick(); assert.equal(line.snapshot().live.mode, 'REST', 'rest starts by itself');
+  t.mock.timers.setTime(my('11:30:00')); line.tick(); assert.equal(line.snapshot().live.mode, 'NORMAL');
   assert.equal(line.snapshot().live.plan, 20, 'a 20-minute rest comes off the plan');
 });

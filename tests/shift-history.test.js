@@ -42,7 +42,7 @@ test('only supervisors and managers open the history, for their selected line', 
   for (const role of ['management', 'executive', 'developer']) assert.equal(call(role).body.items.length, 4);
 });
 
-test('a manual line writes its own history: shift form, model and mode', () => {
+test('a manual line writes its own history: shift form and model; rest has no button', () => {
   const db = openStore(':memory:'), history = createShiftHistory({ db });
   const workspace = createManualWorkspace({ db, line: 'LM', history });
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
@@ -51,10 +51,10 @@ test('a manual line writes its own history: shift form, model and mode', () => {
   if (hour < 8) shift.date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(Date.now() - 86400000));
   workspace.action('shift', shift, 'Leader A');
   workspace.action('setup', { model: 'D27A', lot: 'L1', plan: 60, cycle: 1 }, 'Leader A');
-  workspace.action('mode', { mode: 'REST' }, 'Leader A');
+  assert.throws(() => workspace.action('mode', { mode: 'REST' }, 'Leader A'), /fixed rest times/);
   const rows = db.prepare('SELECT title, detail, actor FROM shift_log WHERE line=? ORDER BY rowid').all('LM').map(row => ({ ...row }));
-  assert.deepEqual(rows.map(row => row.title), [`Shift form: ${shift.shift} · ${shift.date}`, 'Model set: D27A', 'Mode: Rest']);
-  assert.match(rows[0].detail, /^WITH OT · /); assert.equal(rows[1].detail, 'Lot L1 · Target 60/h'); assert.equal(rows[2].actor, 'Leader A');
+  assert.deepEqual(rows.map(row => row.title), [`Shift form: ${shift.shift} · ${shift.date}`, 'Model set: D27A']);
+  assert.match(rows[0].detail, /^WITH OT · /); assert.equal(rows[1].detail, 'Lot L1 · Target 60/h'); assert.equal(rows[1].actor, 'Leader A');
 });
 
 test('a Pi shift start shows the shift, OT and hours, not the raw record', async () => {

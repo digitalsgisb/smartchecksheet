@@ -163,3 +163,11 @@
 .shift-cards em{display:inline-flex;align-items:center;gap:5px;font-style:normal;font-size:11.5px;font-weight:700;color:var(--success,#4ade80)}
 .shift-cards em::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px color-mix(in oklab,currentColor 25%,transparent)}
 @media(prefers-reduced-motion:reduce){.shift-cards button{transition:none}.shift-cards button:active{transform:none}}
+/* Line states on the graph (shared/modeColors.js): a faint wash over the plot and a labelled strip above it. */
+.production-chart .mode-band{fill-opacity:.16}
+.production-chart .mode-strip-label{font-size:11px;font-weight:700;fill:#fff;pointer-events:none}
+.production-chart .mode-strip-label.dark{fill:#211b00}
+.production-tooltip .mode-tip i{border-radius:3px}
+.production-chart .next-rest{position:absolute;top:4px;right:16px;display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;background:#ffda3222;color:#ffe680;font-size:12px;font-weight:700}
+.production-chart .next-rest i{width:10px;height:10px;border-radius:3px;background:#ffda32}
+.production-chart.zoomed .next-rest{display:none}

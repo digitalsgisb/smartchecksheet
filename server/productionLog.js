@@ -5,7 +5,7 @@ export const logRoles = ['management', 'executive', 'developer'];
 export const counters = { output: 'Output', forming: 'Forming', waterjet: 'Waterjet' };
 // A gap is no piece for 3 x the standard cycle time (minutes per piece), or 5 minutes when there is no cycle time.
 export const gapRule = { cycleMultiple: 3, fallbackSeconds: 300 };
-const holeMs = 15000, flushMs = 10000, keepMs = 365 * 86400000;
+const holeMs = 15000, flushMs = 10000, keepMs = 365 * 86400000, delayMinMs = 60000;
 // Modes whose time comes off the plan (the Pi's PLANNED_MODES in *_hourly_plan.py). DOWN is not one: it is why actual falls short.
 export const plannedModes = ['REST', 'PLANNED STOP', 'MODEL CHANGE'];
 const gapSeconds = cycle => Number(cycle) > 0 ? Math.round(cycle * 60 * gapRule.cycleMultiple) : gapRule.fallbackSeconds;
@@ -122,7 +122,7 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     return db.prepare('SELECT shift_id AS id, shift, start_at AS startAt, end_at AS endAt, model FROM production_shifts WHERE line=? AND date=? ORDER BY COALESCE(start_at, last_at)').all(line, date).map(row => ({ ...row }));
   }
   // records: the shift's checksheet records { hourly, downtime, rejects } for the hourly view (optional).
-  function shiftLog(line, shiftId, records) {
+  function shiftLog(line, shiftId, records, rests = () => []) {
     if (memory.has(line)) flush(memory.get(line), line);
     const info = db.prepare('SELECT shift_id AS id, date, shift, start_at AS startAt, end_at AS endAt, cycle, model, plan, last_at AS lastAt FROM production_shifts WHERE line=? AND shift_id=?').get(line, shiftId);
     if (!info) return null;
@@ -130,7 +130,9 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     const coverage = db.prepare('SELECT from_at AS "from", to_at AS "to" FROM production_coverage WHERE line=? AND shift_id=? ORDER BY from_at').all(line, shiftId).map(row => ({ ...row }));
     const live = memory.get(line)?.shiftId === shiftId && now() - (memory.get(line).seg?.to || 0) <= holeMs;
     // The same mode either side of a short break (a server restart or a few lost messages) is one state, not two.
+    // DELAY (running, but no piece for a while) under a minute is noise on the graph and in the list: it counts as Normal.
     const rows = db.prepare('SELECT id, mode, from_at AS "from", to_at AS "to" FROM production_modes WHERE line=? AND shift_id=? ORDER BY from_at, id').all(line, shiftId)
+      .map(row => row.mode === 'DELAY' && row.to - row.from < delayMinMs ? { ...row, mode: 'NORMAL' } : row)
       .reduce((list, row) => { const prev = list.at(-1); if (prev && prev.mode === row.mode && row.from - prev.to <= holeMs) Object.assign(prev, { id: row.id, to: Math.max(prev.to, row.to) }); else list.push({ ...row }); return list; }, []);
     // Each state's "then": the next state when it followed straight on, "no data" after a hole, "now" while it is still running.
     const open = live ? memory.get(line)?.state?.id : null;
@@ -147,6 +149,8 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     }
     result.gaps.sort((a, b) => a.from - b.from || a.counter.localeCompare(b.counter));
     if (records) Object.assign(result, hourBuckets(result, records, now()));
+    // Rests still to come in the running shift, drawn faint so everyone sees when the next one is.
+    result.rests = live ? (rests(info) || []).filter(w => w.to > now()) : [];
     return result;
   }
   // 2026-11-25 08:01:00 (Malaysia time) sorts correctly as text and opens as a date in Excel.
@@ -168,10 +172,10 @@ export function createProductionLog({ db, now = () => Date.now() }) {
   return {
     observe, shifts, shiftLog, csv, purge,
     // manual(line): true when the line has no sensor (manual workspace). records(line, shiftId): that shift's checksheet records.
-    routes(manual, records = () => ({})) {
+    routes(manual, records = () => ({}), rests = () => () => []) {
       return {
         shifts(req, res) { if (deny(req, res)) return; try { res.json({ line: req.line, manual: manual(req.line), shifts: shifts(req.line, String(req.query.date || '')) }); } catch (error) { res.status(400).json({ error: error.message }); } },
-        log(req, res) { if (deny(req, res)) return; const shiftId = String(req.query.shift || ''), log = shiftLog(req.line, shiftId, records(req.line, shiftId)); if (!log) return res.status(404).json({ error: 'No production log for this shift.' }); res.json(log); },
+        log(req, res) { if (deny(req, res)) return; const shiftId = String(req.query.shift || ''), log = shiftLog(req.line, shiftId, records(req.line, shiftId), rests(req.line)); if (!log) return res.status(404).json({ error: 'No production log for this shift.' }); res.json(log); },
         csv(req, res) {
           if (deny(req, res)) return; const log = shiftLog(req.line, String(req.query.shift || '')); if (!log) return res.status(404).json({ error: 'No production log for this shift.' });
           res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="production-log-${log.shift.id.replace(/[^\w.-]/g, '_')}.csv"`); res.send('﻿' + csv(log));

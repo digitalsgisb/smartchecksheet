@@ -132,12 +132,12 @@ test('retained, stale and wrong-line telemetry cannot enable machine commands', 
     for (const [payload, packet] of [[live('ABB3'), { retain: true }], [live('ABB3', { server_ms: Date.now() - 60000 })], [live('ABB2')], [live('ABB3', { line_code: undefined })]]) {
       broker.message('smartchecksheet/live', payload, packet);
       assert.equal(workspace.snapshot().connected, false);
-      assert.throws(() => workspace.action('mode', { mode: 'REST' }, 'Operator'), /disconnected/);
+      assert.throws(() => workspace.action('setup', { model: 'Verified model', lot: 'L2', plan: 60 }, 'Operator'), /disconnected/);
     }
     broker.message('smartchecksheet/live', live('ABB3'));
-    const command = workspace.action('mode', { mode: 'REST' }, 'Operator');
+    const command = workspace.action('setup', { model: 'Verified model', lot: 'L2', plan: 60 }, 'Operator');
     assert.equal(workspace.snapshot().commands[0].status, 'pending');
-    broker.message('smartchecksheet/live', live('ABB3', { current_mode: 'REST' }));
+    broker.message('smartchecksheet/live', live('ABB3', { lot_number: 'L2' }));
     assert.equal(workspace.snapshot().commands[0].status, 'confirmed');
     assert.equal(command.pending, true);
     broker.message('abb3/status', { line_code: 'ABB3', status: 'OFFLINE' });

@@ -4,15 +4,37 @@ import { freshHenkaten, seedState } from './seed.js';
 import { describeCommand } from './shiftHistory.js';
 import { applyHenkatenEdit } from './henkatenLog.js';
 import { segmentWindow, fixedPlan, planLoweringCategories } from '../shared/hourlyPlan.js';
+import { restAt, timerElapsedSeconds } from '../shared/restSchedule.js';
 
 // Each line has an independent closure and SQLite key. No machine connection or simulator.
-export function createManualWorkspace({ db, line, onChange = () => {}, history = null, henkaten = null }) {
+export function createManualWorkspace({ db, line, onChange = () => {}, history = null, henkaten = null, restWindows = () => [] }) {
   const storageKey = 'manual:' + line;
   let state = JSON.parse(db.prepare('SELECT value FROM state WHERE line=?').get(storageKey)?.value || JSON.stringify({ ...seedState(false), line }));
   function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(storageKey, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
-    return { ...state, mode: 'manual', connected: true, machineConnected: false, serverTime: Date.now(), oeeUrl: '', models: [], people: { supervisors: [], leaders: [], operators: [], quality: [] }, commands: [],
+    return { ...state, mode: 'manual', rests: currentRests(), connected: true, machineConnected: false, serverTime: Date.now(), oeeUrl: '', models: [], people: { supervisors: [], leaders: [], operators: [], quality: [] }, commands: [],
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(storageKey) };
+  }
+  const currentRests = () => state.shift?.status === 'active' ? restWindows(state.shift) : [];
+  // While resting, a timer change that would set the mode decides the mode after rest instead (live.resumeMode).
+  const afterTimer = (mode, status) => { if (state.live.restSince) { state.live.resumeMode = mode; return; } state.live.mode = mode; state.live.status = status; };
+  // Fixed rest times, by the server clock: rest starts and ends by itself. A running downtime timer pauses for the rest
+  // and goes on afterwards in the same mode; the time it sat paused is not counted.
+  function followRest(now) {
+    const window = state.shift?.status === 'active' ? restAt(currentRests(), now) : null;
+    if (window && !state.live.restSince) {
+      // From the rest's own start, even when the server was down then: the rest was due whether or not anyone saw it.
+      const from = Math.max(window.from, Date.parse(state.shift.startAt) || 0); state.live.resumeMode = state.live.mode || 'NORMAL'; state.live.restSince = from; state.live.restUntil = window.to;
+      if (state.timer.status === 'running' && !state.timer.pausedAt) state.timer.pausedAt = Math.min(now, Math.max(from, state.timer.startedAt));
+      state.live.mode = 'REST'; state.live.status = 'Rest'; commit('Rest started', 'Rest schedule'); return;
+    }
+    if (window && state.live.restUntil !== window.to) state.live.restUntil = window.to;
+    if (!window && state.live.restSince) {
+      state.live.plannedLost = plannedLost(now); state.live.restSince = null; state.live.restUntil = null;
+      const t = state.timer; if (t.status === 'running' && t.pausedAt) { t.pausedMs = (Number(t.pausedMs) || 0) + Math.max(0, now - t.pausedAt); t.pausedAt = null; }
+      state.live.mode = t.status === 'running' ? state.live.resumeMode || 'DOWN' : 'NORMAL'; state.live.status = t.status === 'running' ? 'Downtime' : 'Running'; state.live.resumeMode = null;
+      commit('Rest ended', 'Rest schedule');
+    }
   }
   function commit(label, actor = 'System', changes) {
     state.revision++; state.updatedAt = new Date().toISOString();
@@ -97,10 +119,11 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
       return result;
     }
     if (kind === 'condition') return { heating: finiteNumber(p.heating, 'Heating'), cooling: finiteNumber(p.cooling, 'Cooling'), shuttle: requireText(p.shuttle, 'Shuttle', 80), waterjet: requireText(p.waterjet, 'Waterjet', 80), rh: finiteNumber(p.rh, 'RH temperature', 0, 500), ctr: finiteNumber(p.ctr, 'CTR temperature', 0, 500), lh: finiteNumber(p.lh, 'LH temperature', 0, 500), glueStd: finiteNumber(p.glueStd, 'Standard glue'), glueActual: finiteNumber(p.glueActual, 'Actual glue') };
-    if (kind === 'mode') { if (!['NORMAL', 'REST'].includes(p.mode)) throw new Error('Invalid mode.'); return { mode: p.mode }; }
+    if (kind === 'mode') throw new Error('Rest starts and ends by itself at the fixed rest times.');
     if (kind === 'adjust') { if (![1, -1].includes(p.adjust)) throw new Error('Adjustment must be +1 or -1.'); return { adjust: p.adjust, reason: requireText(p.reason, 'Adjustment reason') }; }
     if (kind === 'timer') {
       if (!['update', 'start', 'stop', 'log', 'cancel'].includes(p.action)) throw new Error('Invalid timer action.');
+      if (p.action === 'start' && (state.live.restSince || restAt(currentRests(), Date.now()))) throw new Error('Rest time now. Start the timer after rest.');
       if (p.revision !== state.timer.revision) throw new Error('The timer changed on another device. Refresh and try again.');
       if (['stop', 'cancel'].includes(p.action)) return p;
       if (!['Machine', 'Quality', 'Production', 'Schedule', 'Planned Stop'].includes(p.category)) throw new Error('Choose a downtime category.');
@@ -152,7 +175,6 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
     }
     if (kind === 'reject') { state.rejects.push({ ...record, ...p }); issue(p.slab || p.returnRoll ? 'material' : 'method', `Reject recorded: ${p.code}`, actor, p.remarks); }
     if (kind === 'condition') { state.parameters.push({ ...record, ...p, model: state.setup.model }); resolveCategory('method', 'Parameter condition confirmed', actor); }
-    if (kind === 'mode') { if (state.timer.status === 'running') throw new Error('Stop the shared downtime timer before changing mode.'); if (p.mode === 'REST' && !state.live.restSince) state.live.restSince = Date.now(); else if (p.mode !== 'REST' && state.live.restSince) { state.live.plannedLost = plannedLost(Date.now()); state.live.restSince = null; } state.live.mode = p.mode; state.live.status = p.mode === 'REST' ? 'Rest' : 'Running'; }
     if (kind === 'adjust') { state.live.actual = Math.max(0, state.live.actual + p.adjust); state.live.modelActual = Math.max(0, state.live.modelActual + p.adjust); state.live.shiftActual = Math.max(0, state.live.shiftActual + p.adjust); }
     if (kind === 'timer') {
       const t = state.timer;
@@ -160,19 +182,20 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
       if (['start', 'update'].includes(p.action)) {
         if (p.action === 'update' && t.status !== 'idle') throw new Error('The active timer reason is locked.');
         Object.assign(t, { category: p.category, reason: p.reason, targetMinutes: p.targetMinutes, action: p.actionTaken, remarks: p.remarks });
-        if (p.action === 'start') { if (state.live.restSince) { state.live.plannedLost = plannedLost(Date.now()); state.live.restSince = null; } t.id = randomUUID(); t.status = 'running'; t.startedAt = Date.now(); t.elapsedSeconds = 0; state.live.mode = p.category === 'Planned Stop' ? 'PLANNED STOP' : 'DOWN'; state.live.status = 'Downtime'; }
+        if (p.action === 'start') { t.id = randomUUID(); t.status = 'running'; t.startedAt = Date.now(); t.elapsedSeconds = 0; t.pausedMs = 0; t.pausedAt = null; state.live.mode = p.category === 'Planned Stop' ? 'PLANNED STOP' : 'DOWN'; state.live.status = 'Downtime'; }
       }
-      if (p.action === 'stop') { if (t.status !== 'running') throw new Error('No running timer to stop.'); t.elapsedSeconds = Math.max(0, (Date.now() - t.startedAt) / 1000); t.stoppedAt = Date.now(); t.status = 'stopped'; state.live.mode = 'NORMAL'; state.live.status = 'Running'; }
+      if (p.action === 'stop') { if (t.status !== 'running') throw new Error('No running timer to stop.'); const now = Date.now(); if (t.pausedAt) { t.pausedMs = (Number(t.pausedMs) || 0) + Math.max(0, now - t.pausedAt); t.pausedAt = null; } t.elapsedSeconds = timerElapsedSeconds(t, now); t.stoppedAt = now; t.status = 'stopped'; afterTimer('NORMAL', 'Running'); }
       if (p.action === 'log') {
         if (t.status === 'running') throw new Error('Stop the timer before logging.');
         const duration = t.status === 'stopped' ? Math.max(1, Math.ceil(t.elapsedSeconds / 60)) : p.duration;
         if (duration <= 0) throw new Error('Enter a positive duration or start a timer.');
         const category = t.status === 'stopped' ? t.category : p.category; const reason = t.status === 'stopped' ? t.reason : p.reason;
-        state.downtime.push({ ...record, category, reason, duration, action: p.actionTaken, remarks: p.remarks });
+        const restPaused = t.status === 'stopped' ? Math.round((Number(t.pausedMs) || 0) / 60000) : 0;
+        state.downtime.push({ ...record, category, reason, duration, action: p.actionTaken, remarks: [p.remarks, restPaused > 0 ? `Paused ${restPaused} min for rest` : ''].filter(Boolean).join(' · ') });
         if (planLoweringCategories.includes(category)) { state.live.plannedLost = (Number(state.live.plannedLost) || 0) + duration * 60; refreshPlan(); }
         if (['Machine', 'Quality', 'Production'].includes(category)) issue(category === 'Machine' ? 'machine' : 'method', reason, actor, p.actionTaken);
-        state.timer = emptyTimer(t.revision + 1); state.live.mode = 'NORMAL'; state.live.status = 'Running';
-      } else if (p.action === 'cancel') { state.timer = emptyTimer(t.revision + 1); state.live.mode = 'NORMAL'; state.live.status = 'Running'; } else t.revision++;
+        state.timer = emptyTimer(t.revision + 1); afterTimer('NORMAL', 'Running');
+      } else if (p.action === 'cancel') { state.timer = emptyTimer(t.revision + 1); afterTimer('NORMAL', 'Running'); } else t.revision++;
     }
     if (kind === 'henkaten') { if (p.status === 'NG') issue(p.category, p.issue, actor, p.action); else resolveCategory(p.category, p.action, actor); }
     if (kind === 'verify') state.verification.push({ ...record, ...p });
@@ -196,9 +219,11 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
     },
     report(id) { return db.prepare('SELECT snapshot FROM reports WHERE id=? AND line=?').get(id, storageKey); },
     henkatenEdited(entry, actor) { if (applyHenkatenEdit(state, entry)) commit(`Henkaten ${entry.status === 'void' ? 'voided' : 'edited'}: ${entry.category}`, actor); },
+    restsChanged() { onChange(line); },
     tick() {
       if (state.pendingShift && Date.parse(state.pendingShift.startAt) <= Date.now()) { try { history?.log(line, { shiftId: state.pendingShift.id, title: 'Queued shift started', detail: describeCommand('shift', state.pendingShift).detail, actor: 'Shift scheduler' }); } catch { /* history is best effort */ } activateShift(state.pendingShift, 'Shift scheduler'); commit('Scheduled shift activated'); }
-      if (state.timer.status === 'running' && state.timer.targetMinutes > 0 && Date.now() - state.timer.startedAt >= state.timer.targetMinutes * 60000) applyAction('timer', { action: 'stop' }, 'Timer');
+      followRest(Date.now());
+      if (state.timer.status === 'running' && state.timer.targetMinutes > 0 && timerElapsedSeconds(state.timer) >= state.timer.targetMinutes * 60) applyAction('timer', { action: 'stop' }, 'Timer');
       if (state.shift?.status === 'active' && state.shift.endAt && Date.parse(state.shift.endAt) <= Date.now() && state.timer.status === 'idle') applyAction('end', {}, 'Shift scheduler');
       if (state.shift?.status === 'active' && state.setup && state.live.slot !== slotNow()) { finalizeHour({ standard: true }); state.live.slot = slotNow(); refreshPlan(); commit('Hour finalized'); }
       else refreshPlan();

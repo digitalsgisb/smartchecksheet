@@ -13,6 +13,7 @@ import { createPrsPdf } from './prsPdf.js';
 import { attendanceConfig, createAttendanceBridge } from './attendance.js';
 import { updatePage } from './updatePage.js';
 import { createManualWorkspace } from './manualWorkspace.js';
+import { createRestTimes } from './restTimes.js';
 import { createCmmsBridge } from './cmms.js';
 import { createManpowerBridge, fetchManpower } from './manpower.js';
 import { createAppsScriptSettings } from './appsScriptSettings.js';
@@ -94,13 +95,15 @@ const lineLists = createLineLists({ db, lines: configuredAccountLines, importPeo
 let staffLists = null;
 const namesFor = line => staffLists?.people(line) || lineLists.people(line);
 const modelSettings = createModelSettings({ db, lines: configuredAccountLines, stored: lineLists.models });
+// Fixed rest times per line (Settings → Rest times); an edit reaches the running shift at once.
+const restTimes = createRestTimes({ db, lines: configuredAccountLines, history, currentShift: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.snapshot().shift || null, onChange: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.restsChanged() });
 function workspaceFor(line) {
   if (machines.has(line)) {
-    if (!liveWorkspaces.has(line)) liveWorkspaces.set(line, createLiveWorkspace({ db, config: machines.get(line), onChange: changed => broadcast(changed), modelsFromSheet: () => modelSettings.hasSource(line), piSettings: () => registry.piSettings(line), savedPeople: () => namesFor(line)?.data || null, history, henkaten, production }));
+    if (!liveWorkspaces.has(line)) liveWorkspaces.set(line, createLiveWorkspace({ db, config: machines.get(line), onChange: changed => broadcast(changed), modelsFromSheet: () => modelSettings.hasSource(line), piSettings: () => registry.piSettings(line), savedPeople: () => namesFor(line)?.data || null, history, henkaten, production, restWindows: shift => restTimes.restWindowsFor(line, shift) }));
     return liveWorkspaces.get(line);
   }
   if (mode === 'demo' && line === 'ABB2') return null;
-  if (!manualWorkspaces.has(line)) manualWorkspaces.set(line, createManualWorkspace({ db, line, onChange: changed => broadcast(changed), history, henkaten }));
+  if (!manualWorkspaces.has(line)) manualWorkspaces.set(line, createManualWorkspace({ db, line, onChange: changed => broadcast(changed), history, henkaten, restWindows: shift => restTimes.restWindowsFor(line, shift) }));
   return manualWorkspaces.get(line);
 }
 // A Pi was connected, changed or disconnected in the app: swap the line's workspace without restarting the server.
@@ -371,6 +374,8 @@ app.get('/api/cmms/work-orders/:id/photos/:photoId', authenticate, lineAccess, c
 app.post('/api/cmms/work-orders', authenticate, lineAccess, cmmsBridge);
 app.patch('/api/cmms/work-orders/:id/verification', authenticate, lineAccess, cmmsBridge);
 app.get('/api/shift-history', authenticate, lineAccess, history.route);
+app.get('/api/rest-times', authenticate, restTimes.routes.list);
+app.put('/api/rest-times', authenticate, restTimes.routes.save);
 // Production log (executives and managers): piece times per counter, gaps, CSV. Manual lines have no sensor.
 // Hourly view records: the running shift from the line's state, a finished shift from its newest saved report.
 function productionRecords(line, shiftId) {
@@ -380,7 +385,9 @@ function productionRecords(line, shiftId) {
   const report = db.prepare('SELECT snapshot FROM reports WHERE shift_id=? AND line IN (?,?) ORDER BY created_at DESC LIMIT 1').get(shiftId, line, 'manual:' + line);
   try { return pick(report && JSON.parse(report.snapshot)) || {}; } catch { return {}; }
 }
-const productionRoutes = production.routes(line => !machines.has(line) && !(mode === 'demo' && line === 'ABB2'), productionRecords);
+// Upcoming rests of a running shift: the production log keeps no OT flag, so a shift over 10 hours long is one with OT.
+const productionRests = line => info => restTimes.restWindowsFor(line, { ...info, overtime: Date.parse(info.endAt) - Date.parse(info.startAt) > 36000000 });
+const productionRoutes = production.routes(line => !machines.has(line) && !(mode === 'demo' && line === 'ABB2'), productionRecords, productionRests);
 app.get('/api/production-log/shifts', authenticate, lineAccess, productionRoutes.shifts);
 app.get('/api/production-log', authenticate, lineAccess, productionRoutes.log);
 app.get('/api/production-log.csv', authenticate, lineAccess, productionRoutes.csv);

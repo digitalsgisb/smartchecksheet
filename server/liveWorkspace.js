@@ -5,11 +5,12 @@ import { freshHenkaten, seedState } from './seed.js';
 import { finiteNumber, requireText, requireOvertime, slotNow, emptyTimer, shiftSchedule, requireNoOverlap } from './domain.js';
 import { oeeFromLive, timersFromLive, machineStatusNames } from '../shared/oee.js';
 import { applyHenkatenEdit } from './henkatenLog.js';
+import { restAt, restScheduleId } from '../shared/restSchedule.js';
 
 // Each machine owns its MQTT client, telemetry clock, records and command queue.
 // modelsFromSheet: true when this line has a Models Apps Script link; setup then takes the model list fetched by the route.
 // piSettings: settings saved in the app for this line's Pi (Google Sheets link), re-sent retained on every broker connect.
-export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null }) {
+export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null, restWindows = null }) {
   const { line } = config;
   // Shift History: what the server saw happen to the shift, in plain words.
   const note = (title, detail = '', actor = '', shiftId = state.shift?.id) => { try { history?.log(line, { shiftId, title, detail, actor }); } catch (error) { console.error('Shift history:', error.message); } };
@@ -44,9 +45,20 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     if (running) { oeeLast = p; saveOee(false); }
   }
   const telemetryFresh = () => mqttConnected && Date.now() - lastTelemetry < 8000;
+  // Fixed rest times: the running shift's windows go to the Pi on checksheet/rest_schedule and the Pi rests by its own clock.
+  // Setting a schedule twice is harmless, so unlike commands it is re-sent whenever the Pi reports a different one (at most every 20 s).
+  let restSentAt = 0, restSentId = null;
+  const currentRests = () => restWindows && state.shift?.status === 'active' ? restWindows(state.shift) : [];
+  function syncRests(reported) {
+    if (!restWindows || !broker?.connected || !state.shift || state.shift.status !== 'active') return;
+    const windows = currentRests(), id = restScheduleId(state.shift.id, windows);
+    if (reported === id || restSentId === id && Date.now() - restSentAt < 20000) return;
+    restSentAt = Date.now(); restSentId = id;
+    broker.publish('checksheet/rest_schedule', JSON.stringify({ line_code: line, shift_id: state.shift.id, schedule_id: id, windows: windows.map(w => ({ start_ms: w.from, end_ms: w.to })) }), { qos: 1, retain: false }, error => { if (error) restSentAt = 0; });
+  }
   function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(line, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
-    return { ...state, line, mode, connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
+    return { ...state, line, mode, rests: currentRests(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(line),
       oeeHistory: db.prepare('SELECT shift_id AS shiftId, updated_at AS updatedAt, model, oee, availability, performance, quality, total_product_count AS output, total_reject AS rejects FROM shift_oee WHERE line=? ORDER BY updated_at DESC LIMIT 6').all(line),
       commands: db.prepare('SELECT id,kind,status,created_at AS createdAt FROM commands WHERE line=? ORDER BY created_at DESC LIMIT 8').all(line) };
@@ -137,10 +149,11 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
       return result;
     }
     if (kind === 'condition') return { heating: finiteNumber(p.heating, 'Heating'), cooling: finiteNumber(p.cooling, 'Cooling'), shuttle: requireText(p.shuttle, 'Shuttle', 80), waterjet: requireText(p.waterjet, 'Waterjet', 80), rh: finiteNumber(p.rh, 'RH temperature', 0, 500), ctr: finiteNumber(p.ctr, 'CTR temperature', 0, 500), lh: finiteNumber(p.lh, 'LH temperature', 0, 500), glueStd: finiteNumber(p.glueStd, 'Standard glue'), glueActual: finiteNumber(p.glueActual, 'Actual glue') };
-    if (kind === 'mode') { if (!['NORMAL', 'REST'].includes(p.mode)) throw new Error('Invalid mode.'); return { mode: p.mode }; }
+    if (kind === 'mode') throw new Error('Rest starts and ends by itself at the fixed rest times.');
     if (kind === 'adjust') { if (![1, -1].includes(p.adjust)) throw new Error('Adjustment must be +1 or -1.'); return { adjust: p.adjust, reason: requireText(p.reason, 'Adjustment reason') }; }
     if (kind === 'timer') {
       if (!['update', 'start', 'stop', 'log', 'cancel'].includes(p.action)) throw new Error('Invalid timer action.');
+      if (p.action === 'start' && (state.live.mode === 'REST' || restAt(currentRests(), Date.now()))) throw new Error('Rest time now. Start the timer after rest.');
       if (p.revision !== state.timer.revision) throw new Error('The timer changed on another device. Refresh and try again.');
       if (['stop', 'cancel'].includes(p.action)) return p;
       if (!['Machine', 'Quality', 'Production', 'Schedule', 'Planned Stop'].includes(p.category)) throw new Error('Choose a downtime category.');
@@ -164,14 +177,13 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   function mapShift(p) { return { id: p.shift_id || `${p.prodDate?.replaceAll('-', '')}-${p.shift}-${(p.productionLine || line).replaceAll(' ', '')}`, date: p.prodDate, shift: p.shift, overtime: p.overtime, workingTime: p.workingTime, supervisor: p.supervisor, leader: p.lineLeader, forming: liveOperators(p.formingOperator), waterjet: liveOperators(p.waterjetOperator), assembly: liveOperators(p.assemblyOperator), quality: p.qualityOperator }; }
   function applyTimer(p) {
     const t = p.state; if (!t) return;
-    state.timer = { id: t.id, status: t.status, revision: t.revision, startedAt: t.started_ms, stoppedAt: t.stopped_ms, elapsedSeconds: (t.elapsed_ms || 0) / 1000, targetMinutes: Number(t.data?.presetTime || 0), category: t.data?.downtimeCategory || 'Machine', reason: t.data?.cleanReasonName || t.data?.machineIssue || '', action: t.data?.actionTaken || '', remarks: t.data?.remarks || '' };
+    state.timer = { id: t.id, status: t.status, revision: t.revision, startedAt: t.started_ms, stoppedAt: t.stopped_ms, elapsedSeconds: (t.elapsed_ms || 0) / 1000, pausedMs: Number(t.paused_ms) || 0, pausedAt: Number(t.paused_at) || null, targetMinutes: Number(t.data?.presetTime || 0), category: t.data?.downtimeCategory || 'Machine', reason: t.data?.cleanReasonName || t.data?.machineIssue || '', action: t.data?.actionTaken || '', remarks: t.data?.remarks || '' };
   }
   function commandStatus(id, status, result) { if (id) db.prepare('UPDATE commands SET status=?, result=COALESCE(?, result) WHERE id=? AND line=?').run(status, typeof result === 'string' && result.trim() ? result.trim().slice(0, 300) : null, id, line); }
   function publishCommand(id, kind, p, actor) {
     let topic; let payload;
     if (['shift', 'shift-edit', 'restart-shift'].includes(kind)) { topic = kind === 'restart-shift' ? 'checksheet/shift_override' : 'nodered/newshift'; const hours = p.shift === 'Day' ? p.overtime ? '8:00 AM to 8:00 PM' : '8:00 AM to 4:15 PM' : p.overtime ? '8:00 PM to 8:00 AM' : '4:15 PM to 12:30 AM'; payload = { productionLine: config.productionLine, shift: p.shift, prodDate: p.date, overtime: p.overtime, supervisor: p.supervisor, lineLeader: p.leader, formingOperator: p.forming, waterjetOperator: p.waterjet, assemblyOperator: p.assembly, qualityOperator: p.quality, workingTime: hours, event_id: id, testMode: false, ...(kind === 'restart-shift' ? { overrideReason: p.reason, overrideBy: actor } : {}) }; }
     if (kind === 'setup') { topic = 'nodered/modeltarget'; const m = models.find(m => m.name === p.model); payload = { model: p.model, lot_number: p.lot, standard_cycle: p.cycle, hourly_plan: p.plan, pcs_hr: m.pcsHr, std_slab_width: m.slabWidth, std_slab_length: m.slabLength, model_changed: state.setup?.model !== p.model, change_type: state.setup?.model !== p.model ? 'model_change' : 'lot_update', event_id: id }; }
-    if (kind === 'mode') { topic = 'nodered/mode'; payload = p.mode; }
     if (kind === 'adjust') { topic = 'nodered/adjust_count'; payload = { adjust: p.adjust, reason: p.reason, operator: actor, event_id: id }; }
     if (kind === 'reject') { topic = 'nodered/reject'; payload = { totalSlabReject: p.slab, slabRejectCode: p.slabCode, totalReturnRoll: p.returnRoll, ohtNumber: p.oht, totalRejectNG: p.ng, ngRejectCode: p.ngCode, totalLoftLayerReject: p.loft, loftLayerRejectCode: p.loftCode, remarks: p.remarks, event_id: id }; }
     if (kind === 'condition') { topic = 'noderedparam/condition'; payload = { paramData: [{ model: state.setup.model, heating: p.heating, cooling: p.cooling, shuttle: p.shuttle, waterjet: p.waterjet }], tempData: [{ rh: p.rh, ctr: p.ctr, lh: p.lh }], glueData: [{ std: p.glueStd, act: p.glueActual }], event_id: id }; }
@@ -219,13 +231,15 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
             statusCode: Number.isInteger(p.machine_status) ? p.machine_status : null, waterjet: Number.isFinite(p.waterjet_output) ? p.waterjet_output : null, forming: Number.isFinite(p.forming_output) ? p.forming_output : null, standardCycle: Number(p.standard_cycle_time) || 0, hourTarget: Number(p.hourly_plan) || 0, totalReject: Number(p.total_reject) || 0, timers: timersFromLive(p), oee: oeeFromLive(p) };
           trackOee(p);
           // Production log: the server notes when each counter goes up (see productionLog.js).
-          try { production?.observe(line, p.shift_id, { output: p.total_product_count, forming: p.forming_output, waterjet: p.waterjet_output }, { date: p.date, shift: p.shift, startAt: state.shift?.startAt, endAt: state.shift?.endAt, cycle: p.standard_cycle_time, model: p.model, plan: p.hourly_plan, mode: p.current_mode }); } catch (error) { console.error('Production log:', error.message); }
+          try { production?.observe(line, p.shift_id, { output: p.total_product_count, forming: p.forming_output, waterjet: p.waterjet_output }, { date: p.date, shift: p.shift, startAt: state.shift?.startAt, endAt: state.shift?.endAt, cycle: p.standard_cycle_time, model: p.model, plan: p.hourly_plan, mode: p.current_mode === 'NORMAL' && p.machine_status === 2 ? 'DELAY' : p.current_mode }); } catch (error) { console.error('Production log:', error.message); }
           if (p.downtime_session) applyTimer({ state: p.downtime_session });
+          state.live.restResumeMode = typeof p.rest_resume_mode === 'string' ? p.rest_resume_mode : null;
+          syncRests(p.rest_schedule_id);
           state.pendingShift = p.pending_shift ? mapShift(p.pending_shift) : null;
           for (const c of db.prepare("SELECT * FROM commands WHERE status='pending' AND line=?").all(line)) {
             const data = JSON.parse(c.payload);
             if (['shift', 'shift-edit'].includes(c.kind) && state.shift?.id === data.id && state.shift.overtime === data.overtime) commandStatus(c.id, 'confirmed');
-            if (c.kind === 'mode' && p.current_mode === data.mode || c.kind === 'setup' && p.model === data.model && p.lot_number === data.lot) commandStatus(c.id, 'confirmed');
+            if (c.kind === 'setup' && p.model === data.model && p.lot_number === data.lot) commandStatus(c.id, 'confirmed');
           }
         }
         if (topic === 'smartchecksheet/hourly') {
@@ -241,7 +255,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
         if (topic === `${line.toLowerCase()}/config_result`) { sheets = { ...sheets, supported: true, source: p.google_web_app_url_source || sheets.source, result: { status: p.status, message: p.message || '', url: p.google_web_app_url || '', at: new Date().toISOString() } }; broadcast(); return; }
         if (topic === `${line.toLowerCase()}/downtime_result`) {
           applyTimer(p); commandStatus(p.command_id, p.error ? 'rejected' : 'confirmed');
-          if (p.log) { const id = p.log.event_id || digest(`${p.state?.id}:${p.state?.revision}:log`); if (!state.downtime.some(r => r.id === id)) { state.downtime.push({ id, shiftId: state.shift?.id, slot: p.log.hourSlot || slotNow(), category: p.log.category, code: p.log.code || '', reason: p.log.description, duration: p.log.durationMinutes, action: p.log.actionTaken, createdAt: new Date().toISOString(), actor: 'Python' }); if (['Machine', 'Production', 'Quality'].includes(p.log.category)) issue(p.log.category === 'Machine' ? 'machine' : 'method', p.log.description, 'Python', p.log.actionTaken); } }
+          if (p.log) { const id = p.log.event_id || digest(`${p.state?.id}:${p.state?.revision}:log`); if (!state.downtime.some(r => r.id === id)) { state.downtime.push({ id, shiftId: state.shift?.id, slot: p.log.hourSlot || slotNow(), category: p.log.category, code: p.log.code || '', reason: p.log.description, duration: p.log.durationMinutes, action: p.log.actionTaken, remarks: p.log.remarks || '', createdAt: new Date().toISOString(), actor: 'Python' }); if (['Machine', 'Production', 'Quality'].includes(p.log.category)) issue(p.log.category === 'Machine' ? 'machine' : 'method', p.log.description, 'Python', p.log.actionTaken); } }
         }
         // nodered/endshift is deliberately never published: Python also subscribes to it.
         // The original Node-RED OEE tab, telemetry and InfluxDB paths remain untouched.
@@ -315,6 +329,8 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     connectionStatus() { return { brokerConnected: mqttConnected, lastTelemetryAt: lastReceivedTelemetry ? new Date(lastReceivedTelemetry).toISOString() : null, connected: telemetryFresh(), sheets }; },
     publishSettings,
     snapshot, ingest,
+    // Rest times were edited: send the new windows with the next telemetry.
+    restsChanged() { restSentId = null; restSentAt = 0; broadcast(); },
     action(kind, payload, actor, sheetModels) {
       models = sheetModels || config.models;
       if (!telemetryFresh() && !['henkaten', 'report', 'verify'].includes(kind)) throw new Error(line + ' Python is disconnected. No command was sent.');
