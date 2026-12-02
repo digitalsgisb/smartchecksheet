@@ -171,3 +171,11 @@
 .production-chart .next-rest{position:absolute;top:4px;right:16px;display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;background:#ffda3222;color:#ffe680;font-size:12px;font-weight:700}
 .production-chart .next-rest i{width:10px;height:10px;border-radius:3px;background:#ffda32}
 .production-chart.zoomed .next-rest{display:none}
+/* Model runs (agreed 2026-12-02): a neutral strip under the plot, a dashed line where the model changed. */
+.production-chart .model-strip rect{fill:var(--surface-3)}.production-chart .model-strip .odd rect{fill:var(--line)}
+.production-chart .model-strip .now rect{stroke:var(--text-2);stroke-width:1}
+.production-chart .model-strip text{font-size:12px;font-weight:600;fill:var(--text-2);pointer-events:none}.production-chart .model-strip .now text{font-weight:800;fill:var(--text)}
+.production-chart .model-strip .lot-tick{stroke:var(--text-3);stroke-width:1.5}
+.production-chart .model-divider{stroke:var(--text-3);stroke-width:1;stroke-dasharray:4 4}
+.production-tooltip .model-tip{font-weight:700}
+.hour-col .hour-model{font-size:11px;font-weight:600;color:var(--text-2);text-align:center;line-height:1.2;overflow-wrap:anywhere}

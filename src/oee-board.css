@@ -91,3 +91,5 @@
 .oee-lcd-fill { clip-path:inset(0 calc(100% - var(--fill)) 0 0); transition:clip-path .8s var(--ease); }
 .oee-history { background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 42%), rgba(22,25,29,.66); border-color:rgba(255,255,255,.09); }
 @media(prefers-reduced-motion:reduce) { .oee-board *, .oee-board *::before, .oee-board *::after { animation:none !important; transition:none !important; } }
+/* Shift total under a per-model count (Forming / Waterjet Output). */
+.oee-g-note { position:absolute; right:8px; bottom:6px; z-index:1; font-style:normal; font-size:clamp(10px,1.4vh,15px); font-weight:600; opacity:.85; color:var(--fg); }

@@ -6,6 +6,8 @@ export const counters = { output: 'Output', forming: 'Forming', waterjet: 'Water
 // A gap is no piece for 3 x the standard cycle time (minutes per piece), or 5 minutes when there is no cycle time.
 export const gapRule = { cycleMultiple: 3, fallbackSeconds: 300 };
 const holeMs = 15000, flushMs = 10000, keepMs = 365 * 86400000, delayMinMs = 60000;
+// Placeholders the Pi sends before a model is set; not a model.
+const noModel = ['-', 'PENDING', 'UNKNOWN', 'NO PROD'];
 // Modes whose time comes off the plan (the Pi's PLANNED_MODES in *_hourly_plan.py). DOWN is not one: it is why actual falls short.
 export const plannedModes = ['REST', 'PLANNED STOP', 'MODEL CHANGE'];
 const gapSeconds = cycle => Number(cycle) > 0 ? Math.round(cycle * 60 * gapRule.cycleMultiple) : gapRule.fallbackSeconds;
@@ -74,17 +76,33 @@ export function createProductionLog({ db, now = () => Date.now() }) {
   // production_planned (planned modes only, 8481753); that table is renamed so its rows are kept.
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_planned'").get() && !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_modes'").get()) db.exec('ALTER TABLE production_planned RENAME TO production_modes; DROP INDEX IF EXISTS production_planned_shift;');
   db.exec(`CREATE TABLE IF NOT EXISTS production_modes (id INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL, shift_id TEXT NOT NULL, mode TEXT NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS production_modes_shift ON production_modes(line, shift_id);`);
+    CREATE INDEX IF NOT EXISTS production_modes_shift ON production_modes(line, shift_id);
+    CREATE TABLE IF NOT EXISTS production_models (id INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL, shift_id TEXT NOT NULL, model TEXT NOT NULL, lot TEXT, plan REAL, cycle REAL, from_at INTEGER NOT NULL, to_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS production_models_shift ON production_models(line, shift_id);`);
   const memory = new Map();
   const insertTick = db.prepare('INSERT INTO production_ticks VALUES(?,?,?,?,?,?,?,?)');
   function flush(m, line) {
     if (m.seg && m.seg.savedTo !== m.seg.to) { db.prepare('UPDATE production_coverage SET to_at=? WHERE id=?').run(m.seg.to, m.seg.id); m.seg.savedTo = m.seg.to; }
     if (m.state && m.state.savedTo !== m.state.to) { db.prepare('UPDATE production_modes SET to_at=? WHERE id=?').run(m.state.to, m.state.id); m.state.savedTo = m.state.to; }
+    if (m.model && m.model.savedTo !== m.model.to) { db.prepare('UPDATE production_models SET to_at=? WHERE id=?').run(m.model.to, m.model.id); m.model.savedTo = m.model.to; }
   }
   function load(line, shiftId) {
     const totals = {};
     for (const row of db.prepare('SELECT counter, total FROM production_ticks WHERE line=? AND shift_id=? ORDER BY at, rowid').all(line, shiftId)) totals[row.counter] = row.total;
-    return { shiftId, totals, seg: null, meta: '' };
+    // After a server restart the running model stretch carries on instead of starting a second one.
+    const last = db.prepare('SELECT id, model, lot, from_at AS "from", to_at AS "to" FROM production_models WHERE line=? AND shift_id=? ORDER BY from_at DESC, id DESC LIMIT 1').get(line, shiftId);
+    return { shiftId, totals, seg: null, meta: '', model: last ? { id: last.id, model: last.model, lot: last.lot || '', from: last.from, to: last.to, savedTo: last.to, savedAt: last.to } : null };
+  }
+  // The shift's models in time order. Shifts from before the model log get theirs from the Pi's model.configured events.
+  function modelStretches(line, shiftId, end) {
+    let rows = db.prepare('SELECT model, lot, plan, cycle, from_at AS "from", to_at AS "to" FROM production_models WHERE line=? AND shift_id=? ORDER BY from_at, id').all(line, shiftId).map(row => ({ ...row, lot: row.lot || '' }));
+    if (!rows.length) rows = db.prepare('SELECT envelope FROM machine_events WHERE line=?').all(line).map(row => { try { return JSON.parse(row.envelope); } catch { return null; } })
+      .filter(e => e?.event_type === 'model.configured' && (e.shift_id || e.payload?.shift_id) === shiftId && e.payload?.model && Number.isFinite(Date.parse(e.occurred_at)))
+      .map(e => ({ model: String(e.payload.model), lot: String(e.payload.lot_number || ''), plan: Number(e.payload.target) > 0 ? Number(e.payload.target) : null, cycle: Number(e.payload.standard_cycle) > 0 ? Number(e.payload.standard_cycle) : null, from: Date.parse(e.occurred_at), to: Date.parse(e.occurred_at) }))
+      .sort((a, b) => a.from - b.from);
+    // Same model and lot twice in a row (a resend) is one stretch; each stretch runs until the next one starts.
+    rows = rows.filter(r => !noModel.includes(r.model.toUpperCase())).reduce((list, r) => { const prev = list.at(-1); if (prev && prev.model === r.model && prev.lot === r.lot) prev.to = Math.max(prev.to, r.to); else list.push({ ...r }); return list; }, []);
+    return rows.map((r, i) => ({ ...r, to: rows[i + 1] ? rows[i + 1].from : Math.max(r.to, end) }));
   }
   // values: { output, forming, waterjet } running totals for the shift; meta: { date, shift, startAt, endAt, cycle, model, plan }.
   function observe(line, shiftId, values, meta = {}) {
@@ -101,6 +119,12 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     if (mode && m.state) { m.state.to = at; if (at - m.state.savedAt >= flushMs) { m.state.savedAt = at; flush(m, line); } }
     else if (mode) { const id = db.prepare('INSERT INTO production_modes(line,shift_id,mode,from_at,to_at) VALUES(?,?,?,?,?)').run(line, shiftId, mode, at, at).lastInsertRowid; m.state = { id, mode, from: at, to: at, savedTo: at, savedAt: at }; }
     const cycle = Number(meta.cycle) > 0 ? Number(meta.cycle) : null;
+    // Model log: each stretch of one model and lot. A data hole does not end it; a different model or lot does.
+    const model = String(meta.model || '').trim(), lot = String(meta.lot || '').trim(), plan0 = Number(meta.plan) > 0 ? Number(meta.plan) : null;
+    if (model && !noModel.includes(model.toUpperCase())) {
+      if (m.model && m.model.model === model && m.model.lot === lot) { m.model.to = at; if (at - m.model.savedAt >= flushMs) { m.model.savedAt = at; flush(m, line); } }
+      else { flush(m, line); const id = db.prepare('INSERT INTO production_models(line,shift_id,model,lot,plan,cycle,from_at,to_at) VALUES(?,?,?,?,?,?,?,?)').run(line, shiftId, model, lot || null, plan0, cycle, at, at).lastInsertRowid; m.model = { id, model, lot, from: at, to: at, savedTo: at, savedAt: at }; }
+    }
     for (const key of Object.keys(counters)) {
       const value = Number(values[key]);
       if (values[key] == null || !Number.isFinite(value)) continue;
@@ -140,7 +164,8 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     // Data received before the first saved state (a shift that began before the state log existed) is shown as "not recorded", not left out.
     const firstData = coverage[0]?.from, lastData = coverage.at(-1)?.to;
     if (Number.isFinite(firstData) && (modes[0] ? modes[0].from - firstData > holeMs : true)) modes.unshift({ mode: 'NOT RECORDED', from: firstData, to: modes[0] ? modes[0].from : lastData, then: modes[0] ? modes[0].mode : live ? 'now' : 'no data' });
-    const result = { line, shift: { ...info }, live, coverage, modes, planned: modes.filter(s => plannedModes.includes(s.mode)), counters: {}, gaps: [], gapRule };
+    const end = live ? now() : Math.max(lastData || 0, ...ticks.map(t => t.at));
+    const result = { line, shift: { ...info }, live, coverage, modes, models: modelStretches(line, shiftId, end), planned: modes.filter(s => plannedModes.includes(s.mode)), counters: {}, gaps: [], gapRule };
     for (const key of Object.keys(counters)) {
       const own = ticks.filter(t => t.counter === key);
       if (!own.some(t => t.qty > 0)) continue;
@@ -166,6 +191,7 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     db.prepare('DELETE FROM production_ticks WHERE at<?').run(before);
     db.prepare('DELETE FROM production_coverage WHERE to_at<?').run(before);
     db.prepare('DELETE FROM production_modes WHERE to_at<?').run(before);
+    db.prepare('DELETE FROM production_models WHERE to_at<?').run(before);
     db.prepare('DELETE FROM production_shifts WHERE last_at<?').run(before);
   }
   const deny = (req, res) => { if (logRoles.includes(req.user?.role)) return false; res.status(403).json({ error: 'The production log is for executives and managers.' }); return true; };

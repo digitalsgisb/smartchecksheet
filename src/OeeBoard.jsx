@@ -22,12 +22,12 @@ export const at = (x, y, w, h) => ({ '--gc': `${x + 1} / span ${w}`, '--gr': `${
 // Memoised: a fresh snapshot arrives every second, but only tiles whose value or colour changed re-render.
 // Numbers size to their tile like Grafana's auto size: the tile's width over the text's width in em (digits ~0.6em, the unit is drawn at 0.4em). Height caps it in oee-board.css.
 const autoFit = (value, unit) => 95 / (String(value).length * 0.5 + (unit ? (unit.length + 1) * 0.6 * 0.4 : 0) + 0.25);
-export const Tile = memo(function Tile({ title, x, y, w, h, color, value, unit, fit = autoFit(value, unit), flat = false, className = '' }) {
+export const Tile = memo(function Tile({ title, x, y, w, h, color, value, unit, fit = autoFit(value, unit), flat = false, className = '', note = '' }) {
   const dark = lightBackgrounds.includes(color);
   return <section className={`oee-g ${className}`} style={at(x, y, w, h)}>
     {title && <h3>{title}</h3>}
     {/* Keyed on the value so a change eases in instead of snapping. */}
-    <div className={`oee-g-body ${flat ? 'flat' : 'glass'}`} style={{ '--bg': flat ? 'transparent' : color, '--fg': flat ? color : dark ? '#111217' : '#fff', '--fit': fit }}><strong key={`${value} ${unit || ''}`}>{value}{unit && <small> {unit}</small>}</strong></div>
+    <div className={`oee-g-body ${flat ? 'flat' : 'glass'}`} style={{ '--bg': flat ? 'transparent' : color, '--fg': flat ? color : dark ? '#111217' : '#fff', '--fit': fit }}><strong key={`${value} ${unit || ''}`}>{value}{unit && <small> {unit}</small>}</strong>{note && <em className="oee-g-note">{note}</em>}</div>
   </section>;
 });
 // Formatters built once; the clock ticks every second.
@@ -83,8 +83,9 @@ export default function OeeBoard({ state, history = true }) {
       <Tile title={counts ? 'Machine Delay Time' : 'Waiting'} x={8} y={10} w={4} h={7} color={C.darkRed} value={seconds(t.delay)[0]} unit={seconds(t.delay)[1]}/>
       <Tile title="Product Count" x={12} y={10} w={3} h={counts ? 3 : 5} color={C.darkBlue} value={live.modelActual ?? 0}/>
       <Tile title="Total Product Count" x={15} y={10} w={3} h={counts ? 3 : 5} color={C.darkBlue} value={live.shiftActual ?? 0}/>
-      {counts && <Tile title="Forming Output" x={12} y={13} w={3} h={3} color={C.formingTeal} value={live.forming ?? 0}/>}
-      {counts && <Tile title="Waterjet Output" x={15} y={13} w={3} h={3} color={C.waterjetTeal} value={live.waterjet ?? 0}/>}
+      {/* This model's count (it starts again at a model change); the shift total underneath. */}
+      {counts && <Tile title="Forming Output" x={12} y={13} w={3} h={3} color={C.formingTeal} value={live.modelForming ?? live.forming ?? 0} note={live.modelForming != null ? `Shift: ${live.forming ?? 0}` : ''}/>}
+      {counts && <Tile title="Waterjet Output" x={15} y={13} w={3} h={3} color={C.waterjetTeal} value={live.modelWaterjet ?? live.waterjet ?? 0} note={live.modelWaterjet != null ? `Shift: ${live.waterjet ?? 0}` : ''}/>}
       <Tile title="Cycle Time" x={12} y={counts ? 16 : 15} w={6} h={counts ? 3 : 4} color={C.white} value={(Number(live.cycle) || 0).toFixed(2)} unit="min/pcs"/>
       <Tile title="Availability" x={18} y={15} w={2} h={6} color={C.darkGreen} value={pct(k.availability)} unit="%"/>
       <Tile title="Performance" x={20} y={15} w={2} h={6} color={C.darkYellow} value={pct(k.performance)} unit="%"/>

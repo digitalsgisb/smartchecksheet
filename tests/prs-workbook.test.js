@@ -32,9 +32,10 @@ test('shift header, hour lines, downtime, rejects and tables land in the PRS cel
   const c = prsCells(sample);
   assert.equal(c.A3, 'PROD LINE : SDY2'); assert.equal(c.T3, 'FORMING OPT : FAINUR, AUNG'); assert.equal(c.AA4, 'QUALITY INSPECTOR : LIM');
   assert.deepEqual([c.A10, c.D10, c.D11, c.B10, c.G10], [1, '8.00 - 9.00', '', 'D46H', 'L1']);
-  // Diagonal boxes: this hour top-left, running shift total bottom-right.
+  // Diagonal boxes: this hour top-left, the running total of this model run bottom-right (J72A starts again).
   assert.deepEqual([c.E10, c.F10].map(v => v.split('\n').map(s => s.trim())), [['30', '', '', '30'], ['28', '', '', '28']]);
-  assert.deepEqual([c.E14, c.F14].map(v => v.split('\n').map(s => s.trim())), [['15', '', '', '85'], ['12', '', '', '81']]);
+  assert.deepEqual([c.E12, c.F12].map(v => v.split('\n').map(s => s.trim())), [['40', '', '', '70'], ['41', '', '', '69']]);
+  assert.deepEqual([c.E14, c.F14].map(v => v.split('\n').map(s => s.trim())), [['15', '', '', '15'], ['12', '', '', '12']]);
   assert.deepEqual([c.AA10, c.AB10], ['PS', 30]);
   assert.deepEqual([c.AE12, c.AF12, c.AA13], ['X1', 12, "Quality Z2 5' · X1: Changed belt"]);
   assert.deepEqual([c.R12, c.S12, c.N12, c.O12], [2, 'D21', 1.5, 'D3']);
@@ -42,6 +43,13 @@ test('shift header, hour lines, downtime, rejects and tables land in the PRS cel
   assert.equal(c.AI10, 'ABU HASSAN\n09:05');
   assert.deepEqual([c.V41, c.W41, c.Z41, c.W55, c.AE41, c.AF41], ['D46H', 45, 'WJ-7', 180, 25, 24]);
   assert.deepEqual([c.AE53, c.AE55, c.AF53, c.AF55], ['D46H', 69, 'J72A', 12]);
+});
+
+test('the running total starts again at every model change, also going back to an earlier model', () => {
+  const rows = [['8.00-9.00', 'D42L', 'L1', 42], ['9.00-10.00', 'D42L', 'L2', 40], ['9.00-10.00', 'BZL90', 'L3', 20], ['10.00-11.00', 'D42L', 'L4', 30]];
+  const c = prsCells({ ...sample, hourly: rows.map(([slot, model, lot, plan], i) => ({ id: 'm' + i, shiftId: id, slot, model, lot, plan, actual: plan - 1, restMinutes: 0 })), downtime: [], rejects: [] });
+  assert.deepEqual(['E10', 'E12', 'E14', 'E16'].map(cell => c[cell].split('\n').map(s => s.trim()).at(-1)), ['42', '82', '20', '30']);
+  assert.deepEqual(['F10', 'F12', 'F14', 'F16'].map(cell => c[cell].split('\n').map(s => s.trim()).at(-1)), ['41', '80', '19', '29']);
 });
 
 test('cells are written in place with the template style, or inserted in column order', () => {
@@ -105,7 +113,7 @@ test('lines of one hour share NO, TIME and MODEL boxes, merged like the live che
   assert.deepEqual([c.A10, c.A12, c.A14, c.A16, c.A18, c.A20], [1, '', 2, 3, '', '']);
   assert.deepEqual([c.D10, c.D11, c.D12, c.D13, c.D14], ['8.00 - 9.00', '', '', "Break 10'", '9.00 - 10.00']);
   assert.deepEqual([c.B16, c.B18, c.B20, c.G18, c.G20], ['M1', 'M2', '', 'L3', 'L4']);
-  assert.deepEqual([c.E12, c.F20].map(v => v.split('\n').map(s => s.trim())), [['13', '', '', '19'], ['2', '', '', '54']]);
+  assert.deepEqual([c.E12, c.F20].map(v => v.split('\n').map(s => s.trim())), [['13', '', '', '19'], ['2', '', '', '7']], 'M2 starts its own running total; M1 L1 to L2 keeps adding');
   assert.deepEqual(prsMerges(split), ['A10:A13', 'D10:D12', 'B10:C13', 'A16:A21', 'D16:D20', 'B18:C21']);
   const xml = '<mergeCells count="5"><mergeCell ref="A10:A11"/><mergeCell ref="A12:A13"/><mergeCell ref="B10:C11"/><mergeCell ref="E10:E11"/><mergeCell ref="G12:G13"/></mergeCells>';
   assert.equal(mergeRanges(xml, ['A10:A13', 'B10:C13']), '<mergeCells count="4"><mergeCell ref="E10:E11"/><mergeCell ref="G12:G13"/><mergeCell ref="A10:A13"/><mergeCell ref="B10:C13"/></mergeCells>');

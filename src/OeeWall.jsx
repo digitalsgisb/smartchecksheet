@@ -38,8 +38,8 @@ function LinePanel({ item }) {
       <Tile title="Performance" x={8} y={5} w={2} h={6} color={C.darkYellow} value={fresh ? Math.round(item.performance) : 0} unit="%"/>
       <Tile title="Quality" x={10} y={5} w={2} h={6} color={C.darkBlue} value={fresh ? Math.round(item.quality) : 0} unit="%"/>
       {counts ? <>
-        <Tile title="Forming Output" x={0} y={11} w={3} h={3} color={C.formingTeal} value={item.forming ?? 0}/>
-        <Tile title="Waterjet Output" x={3} y={11} w={3} h={3} color={C.waterjetTeal} value={item.waterjet ?? 0}/>
+        <Tile title="Forming Output" x={0} y={11} w={3} h={3} color={C.formingTeal} value={item.modelForming ?? item.forming ?? 0} note={item.modelForming != null ? `Shift: ${item.forming ?? 0}` : ''}/>
+        <Tile title="Waterjet Output" x={3} y={11} w={3} h={3} color={C.waterjetTeal} value={item.modelWaterjet ?? item.waterjet ?? 0} note={item.modelWaterjet != null ? `Shift: ${item.waterjet ?? 0}` : ''}/>
       </> : <>
         <Tile title="Total Product Count" x={0} y={11} w={3} h={3} color={C.darkBlue} value={item.output}/>
         <Tile title="Machine Run Time" x={3} y={11} w={3} h={3} color={C.darkGreen} value={time(item.runTime)[0]} unit={time(item.runTime)[1]}/>

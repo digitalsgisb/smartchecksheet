@@ -97,7 +97,8 @@ export function prsCells(snapshot, line = snapshot.line) {
     A4: `DATE : ${shift.date || ''}`, F4: `WORKING TIME : ${shift.workingTime || ''}`, I4: '', L4: '', M4: `LEADER : ${shift.leader || ''}`, T4: `WATERJET OPT : ${list(shift.waterjet)}`, AA4: `QUALITY INSPECTOR : ${list(shift.quality)}`
   };
   const overflow = lines.length > 12 ? lines.length - 12 : 0;
-  let planTotal = 0, actualTotal = 0;
+  // The running total under each diagonal is per model run: it starts again when the model changes (a lot change keeps adding).
+  let planTotal = 0, actualTotal = 0, runModel;
   for (let i = 0; i < 12; i++) {
     const r = 10 + i * 2, row = lines[i];
     const blank = ['A', 'B', 'D', 'E', 'F', 'G', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AI'];
@@ -110,7 +111,7 @@ export function prsCells(snapshot, line = snapshot.line) {
     if (row.first) Object.assign(cells, { [`A${r}`]: row.hour, [`D${r}`]: slotText(row.slot) });
     if (row.newModel) cells[`B${r}`] = row.model || '';
     cells[`G${r}`] = row.lot || '';
-    if (row.model !== undefined) { const plan = Number(row.plan || 0), actual = Number(row.actual || 0); planTotal += plan; actualTotal += actual; Object.assign(cells, { [`E${r}`]: diagonal(plan, planTotal), [`F${r}`]: diagonal(actual, actualTotal) }); }
+    if (row.model !== undefined) { const plan = Number(row.plan || 0), actual = Number(row.actual || 0); if (row.model !== runModel) { planTotal = 0; actualTotal = 0; runModel = row.model; } planTotal += plan; actualTotal += actual; Object.assign(cells, { [`E${r}`]: diagonal(plan, planTotal), [`F${r}`]: diagonal(actual, actualTotal) }); }
     const rj = inSlot(rejects), before = rj.filter(x => x.slab || x.returnRoll), ng = rj.filter(x => x.ng), loft = rj.filter(x => x.loft);
     if (before.length) Object.assign(cells, { [`N${r}`]: sum(before, 'slab') || '', [`O${r}`]: codes(before), [`P${r}`]: sum(before, 'returnRoll') || '' });
     if (ng.length) Object.assign(cells, { [`R${r}`]: sum(ng, 'ng'), [`S${r}`]: codes(ng) });
