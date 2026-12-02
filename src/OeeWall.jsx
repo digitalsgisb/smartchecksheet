@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GitBranch, Monitor, Package, Users, Wrench } from 'lucide-react';
-import { api } from './api.js';
+import { api, readApiResponse } from './api.js';
+import { Chart, colors as logColors, defaultShown } from './ProductionLog.jsx';
 import { C, Progress, Tile, at, oeeColor, seconds, statuses } from './OeeBoard.jsx';
 import TvLive from './TvLive.jsx';
 import { SlideGroup } from './ui.jsx';
 import './oee-wall.css';
 
-// Overall Wall: every line the account may see, on one screen, looping OEE -> 4M -> checksheet every 20 s (tapping a view
+// Overall Wall: every line the account may see, on one screen, looping OEE -> 4M -> checksheet -> production log every 20 s (tapping a view
 // jumps to it and restarts the loop). Each running line is a panel drawn like that line's TV board: the OEE board's
 // Grafana tiles, the 4M board's cards, the TV live checksheet. Each plant is one row. Executive, management and developer only (the server checks too).
 // Plant choice: the route (#tv/oee-wall/sendayan) wins, otherwise the last choice on this screen.
 const PLANTS = [{ id: 'all', label: 'All plants' }, { id: 'port-klang', label: 'Port Klang', site: 'Port Klang' }, { id: 'sendayan', label: 'Sendayan', site: 'Sendayan' }];
 const COUNT_LINES = new Set(['SDY1', 'SDY2']);
 const remembered = () => { try { return localStorage.getItem('oee-wall-plant') || 'all'; } catch { return 'all'; } };
-const VIEWS = [{ id: 'oee', label: 'OEE', title: 'Line OEE' }, { id: '4m', label: '4M', title: '4M board' }, { id: 'checksheet', label: 'Checksheet', title: 'Live checksheet' }];
+const VIEWS = [{ id: 'oee', label: 'OEE', title: 'Line OEE' }, { id: '4m', label: '4M', title: '4M board' }, { id: 'checksheet', label: 'Checksheet', title: 'Live checksheet' }, { id: 'log', label: 'Production log', title: 'Production log' }];
 const VIEW_SECONDS = 20;
 const mean = values => values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
 
@@ -96,8 +97,25 @@ function usePhone() {
   return phone;
 }
 
-const PANELS = { oee: LinePanel, '4m': HenkatenPanel, checksheet: ChecksheetPanel };
-function PlantRow({ name, lines, columns, view, now, phone }) {
+// Production log: each line's running total against plan for the shift (the Production log page's graph, same data).
+// Scroll on a graph to zoom, drag to move, double-click to reset; the loop waits while the pointer is on a graph.
+function LogPanel({ item, onHold }) {
+  const shiftId = item.checksheet?.shift?.id, plot = useRef(null), [height, setHeight] = useState(0), [log, setLog] = useState(null), [error, setError] = useState('');
+  const [statusText, statusColor] = lineStatus(item), actual = (COUNT_LINES.has(item.line) ? item.waterjet : null) ?? item.output ?? 0;
+  useLayoutEffect(() => { const el = plot.current; if (!el) return; const ro = new ResizeObserver(([e]) => setHeight(Math.floor(e.contentRect.height))); ro.observe(el); return () => ro.disconnect(); }, []);
+  // Asked with this line's header, not the selected line: the wall shows every line at once.
+  useEffect(() => { setLog(null); setError(''); if (!shiftId) return; let off = false; const load = () => fetch(`/api/production-log?shift=${encodeURIComponent(shiftId)}`, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Checksheet-Line': item.line } }).then(readApiResponse).then(next => { if (!off) { setLog(next); setError(''); } }).catch(failure => { if (!off) setError(failure.message); }); load(); const timer = setInterval(load, 20000); return () => { off = true; clearInterval(timer); }; }, [item.line, shiftId]);
+  const shown = log ? defaultShown(log) : [], timed = log && Object.values(log.counters).some(c => c.ticks.some(t => !t.catchup && t.qty > 0));
+  const note = !shiftId ? 'No shift running.' : error && !log ? error : !log ? 'Loading the graph…' : !timed ? 'The line appears when the first piece comes out.' : '';
+  return <article className="wall-board wall-log" style={{ '--status': statusColor }} aria-label={`${item.line} production log`}>
+    <header className="wall-log-head"><h3 className="wall-board-line">{item.line}</h3><span className="wall-log-state">{statusText}</span><span className="wall-log-model">{item.model || 'No model set'}</span><strong className="wall-log-count">{actual}<small>pcs</small></strong></header>
+    {log && timed && <div className="production-legend wall-log-legend">{shown.map(key => <span key={key}><i style={{ background: logColors[key] }}/>{log.counters[key].label}</span>)}<span><i className="legend-plan-line"/>Plan</span></div>}
+    <div className="wall-log-plot" ref={plot} onPointerEnter={() => onHold(true)} onPointerLeave={() => onHold(false)}>{note ? <p className="wall-log-note" role="status">{note}</p> : height > 0 && <Chart log={log} shown={shown} height={height}/>}</div>
+  </article>;
+}
+
+const PANELS = { oee: LinePanel, '4m': HenkatenPanel, checksheet: ChecksheetPanel, log: LogPanel };
+function PlantRow({ name, lines, view, now, phone, onHold }) {
   const running = lines.filter(item => item.running), idle = lines.filter(item => !item.running);
   const average = mean(running.filter(item => item.machine && item.connected).map(item => item.oee)), Panel = phone ? PhoneLineCard : PANELS[view];
   return <section className="wall-plant" aria-label={name}>
@@ -107,7 +125,8 @@ function PlantRow({ name, lines, columns, view, now, phone }) {
       <span>{running.length} of {lines.length} running</span>
       {idle.length > 0 && <span className="wall-idle">Not running: {idle.map(item => item.line).join(', ')}</span>}
     </header>
-    {running.length ? <div className="wall-lines" style={{ '--cols': columns }}>{running.map(item => <Panel key={item.line} item={item} now={now}/>)}</div>
+    {/* Each row splits the full width between its own running lines, so a plant with fewer lines still fills the screen. */}
+    {running.length ? <div className="wall-lines" style={{ '--cols': running.length }}>{running.map(item => <Panel key={item.line} item={item} now={now} onHold={onHold}/>)}</div>
       : <div className="wall-empty" role="status"><strong>NO PROD</strong><span>No line in {name} has a shift running.</span></div>}
   </section>;
 }
@@ -115,8 +134,10 @@ function PlantRow({ name, lines, columns, view, now, phone }) {
 export default function OeeWall({ tv, plant: routePlant, go }) {
   const [data, setData] = useState(null), [error, setError] = useState('');
   const [chosen, setChosen] = useState(remembered);
-  const [view, setView] = useState(() => ({ id: 'oee', at: Date.now() })), phone = usePhone() && !tv;
-  useEffect(() => { if (phone) return; const timer = setTimeout(() => setView(({ id }) => ({ id: VIEWS[(VIEWS.findIndex(item => item.id === id) + 1) % VIEWS.length].id, at: Date.now() })), VIEW_SECONDS * 1000); return () => clearTimeout(timer); }, [view, phone]);
+  const [view, setView] = useState(() => ({ id: 'oee', at: Date.now() })), [held, setHeld] = useState(false), phone = usePhone() && !tv;
+  useEffect(() => { if (phone || held) return; const timer = setTimeout(() => setView(({ id }) => ({ id: VIEWS[(VIEWS.findIndex(item => item.id === id) + 1) % VIEWS.length].id, at: Date.now() })), VIEW_SECONDS * 1000); return () => clearTimeout(timer); }, [view, phone, held]);
+  // Someone is reading a graph: hold the loop, then give the view a fresh 20 s when they move off it.
+  function hold(on) { setHeld(on); if (!on) setView(({ id }) => ({ id, at: Date.now() })); }
   const plantId = PLANTS.some(item => item.id === routePlant) ? routePlant : chosen;
   useEffect(() => {
     let disposed = false, timer;
@@ -138,19 +159,17 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
   const current = plants.find(item => item.id === plantId) || PLANTS[0];
   const groups = current.site ? [[current.label, lines.filter(line => line.plant === current.site)]]
     : [...new Set(lines.map(line => line.plant))].sort((a, b) => !a - !b).map(site => [site || 'Other lines', lines.filter(line => line.plant === site)]);
-  // Every plant row uses the same column count, so panels are the same size and line up between rows.
-  const columns = Math.max(1, ...groups.map(([, items]) => items.filter(item => item.running).length));
   return <div className="wall">
     <div className="wall-bar">
       <h1>{phone ? 'All lines' : VIEWS.find(item => item.id === view.id).title}</h1>
       {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. Phones show one card per line instead. */}
-      {!phone && <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>}
+      {!phone && <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} className={held ? 'held' : ''} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>}
       {plants.length > 2 && <SlideGroup className="wall-plants" role="group" aria-label="Plant" selector="[aria-pressed=true]">{plants.map(item => <button key={item.id} type="button" aria-pressed={item.id === current.id} onClick={() => choose(item.id)}>{item.label}</button>)}</SlideGroup>}
       {!tv && <button type="button" className="btn secondary wall-tv tv-open" onClick={() => go(`tv/oee-wall/${current.id}`)}><Monitor size={18}/>Open on TV</button>}
     </div>
     {error && <div className="notice" role="status">{error} Showing the last figures received.</div>}
     {!data ? !error && <div className="wall-empty" role="status"><strong>Loading lines</strong></div>
       : !lines.length ? <div className="wall-empty" role="status"><strong>No lines</strong><span>Your account has no production lines yet.</span></div>
-      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} columns={columns} view={view.id} phone={phone} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
+      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} view={view.id} phone={phone} onHold={hold} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
   </div>;
 }

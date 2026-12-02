@@ -14,10 +14,10 @@ const clock = (ms, seconds = true) => new Date(ms).toLocaleTimeString('en-GB', {
 const minutes = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`;
 // Counters never use red (stopped) or amber (slow / short). Forming uses the primary blue like Output: a Sendayan line shows
 // Forming and Waterjet (blue and green, clearly apart), and Output is hidden there unless switched on.
-const colors = { output: '#3987e5', forming: '#3987e5', waterjet: '#199e70', plan: '#7d8696' };
+export const colors = { output: '#3987e5', forming: '#3987e5', waterjet: '#199e70', plan: '#7d8696' };
 // Sendayan lines (forming and waterjet counters) show those two only, and judge each hour by waterjet, the later step.
 // Port Klang lines have the one Output counter.
-const defaultShown = log => { const keys = Object.keys(log.counters), steps = keys.filter(k => k !== 'output'); return keys.some(k => k === 'forming' || k === 'waterjet') && steps.length ? steps : keys; };
+export const defaultShown = log => { const keys = Object.keys(log.counters), steps = keys.filter(k => k !== 'output'); return keys.some(k => k === 'forming' || k === 'waterjet') && steps.length ? steps : keys; };
 const mainKey = (log, shown) => log.counters.waterjet ? 'waterjet' : log.counters.output ? 'output' : shown[0];
 // Working time of an hour from its start to t: planned stops (rest, planned stop, model change) do not count, the Pi's plan rule.
 const workMs = (h, t) => { const end = Math.min(t, h.to); return Math.max(0, end - h.from - (h.planned || []).reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, end) - a), 0)); };
@@ -71,7 +71,7 @@ function sectionPlan(log, s, t) {
 // Scroll over the graph zooms in and out at the pointer (time axis; the pieces axis follows what is on screen), a mouse drag
 // moves along the shift while zoomed, and Reset zoom or a double-click shows the whole range again. Fully zoomed out,
 // scrolling down scrolls the page as usual.
-function Chart({ log, shown, focus, range }) {
+export function Chart({ log, shown, focus, range, height }) {
   const box = useRef(null), svg = useRef(null), geo = useRef(null), drag = useRef(null), clipId = `chart-clip-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [width, setWidth] = useState(800), [hover, setHover] = useState(null), [view, setView] = useState(null);
   useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(([e]) => setWidth(Math.max(300, e.contentRect.width))); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -119,7 +119,7 @@ function Chart({ log, shown, focus, range }) {
   const visible = lines.flatMap(l => [view ? valueAt(l, x0) : l.segs[0].start, ...l.pts.filter(p => !view || p.at >= x0 && p.at <= x1).map(p => p.total)]);
   const yMax = Math.max(1, ...visible, ...planPts.filter(p => !view || p.at >= x0 && p.at <= x1).map(p => p.total)), lowest = view ? Math.min(...visible) : range || sectioned ? 0 : Math.min(...lines.map(l => l.segs[0].start), ...(planPts.length ? [0] : []));
   // With models, a strip under the plot names each model run (the time labels move down).
-  const h = (width < 600 ? 300 : 440) + (sectioned ? 24 : 0), m = { l: 48, r: 16, t: 30, b: sectioned ? 52 : 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
+  const h = height ? Math.max(180, height) : (width < 600 ? 300 : 440) + (sectioned ? 24 : 0), m = { l: 48, r: 16, t: 30, b: sectioned ? 52 : 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
   const step = Math.max(1, Math.ceil((yMax - Math.min(lowest, yMax - 1)) / 4)), yMin = Math.floor(Math.max(0, lowest) / step) * step;
   const sx = t => m.l + (t - x0) / Math.max(1, x1 - x0) * iw, sy = v => m.t + ih - (v - yMin) / Math.max(1, yMax - yMin) * ih;
   const yTicks = Array.from({ length: Math.floor((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);

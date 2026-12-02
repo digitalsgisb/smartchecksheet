@@ -135,3 +135,17 @@
   .wall-empty span { font-size:14px; }
 }
 @media (prefers-reduced-motion:reduce) { .wall-phone-oee dd i::after,.wall-phone-progress i::after { transition:none; } }
+
+/* Production log view: each line's graph fills its panel. The state pill carries the line's state colour, the same colour
+   as its status bar in the OEE view, so a line is easy to find as the views change. */
+.wall-log-head { flex:none; display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap; min-width:0; padding:0 4px; }
+.wall-log-state { padding:3px 12px; border-radius:999px; background:var(--status); color:#fff; font-size:clamp(13px,1.6vh,18px); font-weight:750; text-shadow:0 1px 2px #0008; }
+.wall-log-model { min-width:0; color:var(--text-2); font-size:clamp(14px,1.8vh,20px); font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wall-log-count { margin-left:auto; font-size:clamp(22px,3.2vh,40px); font-weight:800; line-height:1; }
+.wall-log-count small { margin-left:4px; color:var(--text-3); font-size:.5em; font-weight:700; }
+.wall-log-legend { flex:none; padding:0 4px; }
+.wall-log-plot { position:relative; flex:1; min-height:240px; }
+.wall-log-plot>.production-chart { position:absolute; inset:0; }
+.tv-mode.page-oee-wall .wall-log-plot { min-height:0; }
+.wall-log-note { position:absolute; inset:0; display:grid; place-items:center; margin:0; padding:16px; text-align:center; color:var(--text-3); font-size:clamp(15px,2vh,22px); border:1px dashed #ffffff1f; border-radius:12px; }
+.wall-views button i.held { animation-play-state:paused; }
