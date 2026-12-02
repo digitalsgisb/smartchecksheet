@@ -30,3 +30,8 @@ export function splitReason(row) {
   return match ? { code: match[1], description: match[2] } : { code: '', description: reason };
 }
 export const modelChangeCode = all.find(item => item.code === 'Y1');
+// Model Change has a fixed length per plant (agreed 2026-12-02): Sendayan (SDY lines) 15 min, Port Klang 30 min. The timer
+// always counts down from it; at zero it ends by itself and the line goes back to Normal, so it shows Delay until a piece comes.
+export const isModelChangeReason = (category, reason) => category === 'Schedule' && String(reason || '').toLowerCase().includes('model change');
+export const modelChangeMinutes = line => /^SDY/.test(String(line || '')) ? 15 : 30;
+export const withModelChangeTarget = (line, p) => p.action === 'start' && isModelChangeReason(p.category, p.reason) ? { ...p, targetMinutes: modelChangeMinutes(line) } : p;

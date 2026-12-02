@@ -8,6 +8,7 @@ import { applyHenkatenEdit } from './henkatenLog.js';
 import { restAt, restScheduleId } from '../shared/restSchedule.js';
 import { trackBookingGap, bookingCut, overlapMs } from '../shared/plannedStops.js';
 import { plannedModes } from './productionLog.js';
+import { withModelChangeTarget } from '../shared/downtimeCodes.js';
 
 // Each machine owns its MQTT client, telemetry clock, records and command queue.
 // modelsFromSheet: true when this line has a Models Apps Script link; setup then takes the model list fetched by the route.
@@ -172,7 +173,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
       if (p.revision !== state.timer.revision) throw new Error('The timer changed on another device. Refresh and try again.');
       if (['stop', 'cancel'].includes(p.action)) return p;
       if (!['Machine', 'Quality', 'Production', 'Schedule', 'Planned Stop'].includes(p.category)) throw new Error('Choose a downtime category.');
-      return { ...p, reason: requireText(p.reason, 'Reason'), actionTaken: p.action === 'log' ? requireText(p.actionTaken, 'Action taken') : String(p.actionTaken || '').slice(0, 500), targetMinutes: finiteNumber(p.targetMinutes ?? 0, 'Timer target', 0, 1440), duration: finiteNumber(p.duration ?? 0, 'Duration', 0, 1440), remarks: String(p.remarks || '').slice(0, 500) };
+      return withModelChangeTarget(line, { ...p, reason: requireText(p.reason, 'Reason'), actionTaken: p.action === 'log' ? requireText(p.actionTaken, 'Action taken') : String(p.actionTaken || '').slice(0, 500), targetMinutes: finiteNumber(p.targetMinutes ?? 0, 'Timer target', 0, 1440), duration: finiteNumber(p.duration ?? 0, 'Duration', 0, 1440), remarks: String(p.remarks || '').slice(0, 500) });
     }
     if (kind === 'henkaten') { if (!['man', 'machine', 'material', 'method'].includes(p.category) || !['OK', 'NG'].includes(p.status)) throw new Error('Invalid Henkaten category or status.'); return { category: p.category, status: p.status, issue: p.status === 'NG' ? requireText(p.issue, 'Issue') : '', action: requireText(p.action, p.status === 'OK' ? 'Resolution action' : 'Action / next step') }; }
     if (kind === 'verify' && p.hour !== undefined) { const hour = requireText(p.hour, 'Hour', 20); if (state.verification.some(v => v.hour === hour && v.shiftId === state.shift?.id)) throw new Error(`Hour ${hour} is already signed.`); return { status: 'verified', hour, remarks: '' }; }

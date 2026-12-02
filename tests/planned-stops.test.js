@@ -103,3 +103,21 @@ test('the production log keeps the plan flat through a booking and lists the boo
   assert.ok(Math.abs(result.planned[0].to - my('09:40:00')) <= 2000);
   assert.deepEqual(result.bookings.map(b => b.id), ['b'], 'a cancelled booking is left out');
 });
+
+test('Model Change counts down 15 min on Sendayan and 30 min at Port Klang, whatever the tablet sent, and ends by itself', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: my('09:00:00') });
+  const db = openStore(':memory:'), line = createManualWorkspace({ db, line: 'SDY1' });
+  line.action('shift', { date: '2026-12-02', shift: 'Day', overtime: false, ...crew }, 'Leader');
+  line.action('setup', { model: 'D27A', lot: 'L1', plan: 60, cycle: 1 }, 'Leader');
+  line.action('timer', { action: 'start', revision: line.snapshot().timer.revision, category: 'Schedule', reason: 'Y1 - Model Change', targetMinutes: 0 }, 'Leader');
+  assert.equal(line.snapshot().timer.targetMinutes, 15);
+  t.mock.timers.setTime(my('09:15:01')); line.tick();
+  assert.equal(line.snapshot().timer.status, 'stopped'); assert.equal(line.snapshot().live.mode, 'NORMAL', 'back to Normal: Delay until a piece comes');
+  const broker = new Broker(), abb = createLiveWorkspace({ db, config: { line: 'ABB7', models: [], people: null, mqttUrl: 'mqtt://pi', productionLine: 'MF' }, mqttConnect: () => broker });
+  t.after(() => abb.close()); broker.emit('connect');
+  broker.message('smartchecksheet/live', { line_code: 'ABB7', server_ms: Date.now(), shift_id: '20261202-Day-MF', date: '2026-12-02', shift: 'Day', overtime: false, current_mode: 'NORMAL', machine_status: 0, hour_slot: '9.00-10.00', standard_cycle_time: 1, live_plan: 0, model: 'D27A', lot_number: 'L1' });
+  abb.action('timer', { action: 'start', revision: abb.snapshot().timer.revision, category: 'Schedule', reason: 'Y1 - Model Change', targetMinutes: 5 }, 'Leader');
+  const sent = broker.sent.find(([topic]) => topic === 'nodered/downtime_session');
+  assert.equal(JSON.parse(sent[1]).data.presetTime, 30);
+  abb.action('timer', { action: 'cancel', revision: abb.snapshot().timer.revision }, 'Leader');
+});
