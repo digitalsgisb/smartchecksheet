@@ -1,6 +1,7 @@
 // Production log: the time each piece came out, per counter, so a supervisor can see when a line gave no output.
 // The server notes the moment a live counter goes up (about 1 s accuracy). Time when no telemetry arrived is kept
 // as "no data" (coverage holes) and never reported as a gap: a server or network outage must not look like a stopped line.
+import { mergeWindows } from '../shared/plannedStops.js';
 export const logRoles = ['management', 'executive', 'developer'];
 export const counters = { output: 'Output', forming: 'Forming', waterjet: 'Waterjet' };
 // A gap is no piece for 3 x the standard cycle time (minutes per piece), or 5 minutes when there is no cycle time.
@@ -159,7 +160,8 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     return db.prepare('SELECT shift_id AS id, shift, start_at AS startAt, end_at AS endAt, model FROM production_shifts WHERE line=? AND date=? ORDER BY COALESCE(start_at, last_at)').all(line, date).map(row => ({ ...row }));
   }
   // records: the shift's checksheet records { hourly, downtime, rejects } for the hourly view (optional).
-  function shiftLog(line, shiftId, records, rests = () => []) {
+  // bookings: the shift's planned stops booked in advance (server/plannedStops.js). The plan is flat through them too.
+  function shiftLog(line, shiftId, records, rests = () => [], bookings = () => []) {
     if (memory.has(line)) flush(memory.get(line), line);
     const info = db.prepare('SELECT shift_id AS id, date, shift, start_at AS startAt, end_at AS endAt, cycle, model, plan, last_at AS lastAt FROM production_shifts WHERE line=? AND shift_id=?').get(line, shiftId);
     if (!info) return null;
@@ -178,13 +180,18 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     const firstData = coverage[0]?.from, lastData = coverage.at(-1)?.to;
     if (Number.isFinite(firstData) && (modes[0] ? modes[0].from - firstData > holeMs : true)) modes.unshift({ mode: 'NOT RECORDED', from: firstData, to: modes[0] ? modes[0].from : lastData, then: modes[0] ? modes[0].mode : live ? 'now' : 'no data' });
     const end = live ? now() : Math.max(lastData || 0, ...ticks.map(t => t.at));
-    const result = { line, shift: { ...info }, live, coverage, modes, models: modelStretches(line, shiftId, end), started: shiftStart(line, shiftId, info), planned: modes.filter(s => plannedModes.includes(s.mode)), counters: {}, gaps: [], gapRule };
+    const result = { line, shift: { ...info }, live, coverage, modes, models: modelStretches(line, shiftId, end), started: shiftStart(line, shiftId, info), planned: [], counters: {}, gaps: [], gapRule };
     for (const key of Object.keys(counters)) {
       const own = ticks.filter(t => t.counter === key);
       if (!own.some(t => t.qty > 0)) continue;
       result.counters[key] = { label: counters[key], ticks: own.map(({ counter, ...t }) => t), total: own.at(-1).total };
       result.gaps.push(...findGaps(own, coverage, { cycle: info.cycle, until: live ? now() : Infinity }).map(gap => ({ ...gap, counter: key })));
     }
+    // Planned time: the planned states and the booked planned stops up to now, overlaps counted once.
+    let booked = []; try { booked = (bookings(shiftId) || []).filter(b => !b.cancelledAt); } catch (error) { console.error('Planned stops:', error.message); }
+    result.bookings = booked;
+    const plannedStates = modes.filter(s => plannedModes.includes(s.mode)), bookedSoFar = booked.filter(b => b.from < end).map(b => ({ mode: 'PLANNED STOP', from: b.from, to: Math.min(b.to, end), booked: true }));
+    result.planned = !bookedSoFar.length ? plannedStates : mergeWindows([...plannedStates, ...bookedSoFar]).map(([from, to]) => { const first = [...plannedStates, ...bookedSoFar].filter(s => s.from >= from && s.from < to).sort((x, y) => x.from - y.from)[0]; return { mode: first?.mode || 'PLANNED STOP', from, to }; });
     result.gaps.sort((a, b) => a.from - b.from || a.counter.localeCompare(b.counter));
     if (records) Object.assign(result, hourBuckets(result, records, now()));
     // Rests still to come in the running shift, drawn faint so everyone sees when the next one is.
@@ -211,10 +218,10 @@ export function createProductionLog({ db, now = () => Date.now() }) {
   return {
     observe, shifts, shiftLog, csv, purge,
     // manual(line): true when the line has no sensor (manual workspace). records(line, shiftId): that shift's checksheet records.
-    routes(manual, records = () => ({}), rests = () => () => []) {
+    routes(manual, records = () => ({}), rests = () => () => [], bookings = () => () => []) {
       return {
         shifts(req, res) { if (deny(req, res)) return; try { res.json({ line: req.line, manual: manual(req.line), shifts: shifts(req.line, String(req.query.date || '')) }); } catch (error) { res.status(400).json({ error: error.message }); } },
-        log(req, res) { if (deny(req, res)) return; const shiftId = String(req.query.shift || ''), log = shiftLog(req.line, shiftId, records(req.line, shiftId), rests(req.line)); if (!log) return res.status(404).json({ error: 'No production log for this shift.' }); res.json(log); },
+        log(req, res) { if (deny(req, res)) return; const shiftId = String(req.query.shift || ''), log = shiftLog(req.line, shiftId, records(req.line, shiftId), rests(req.line), bookings(req.line)); if (!log) return res.status(404).json({ error: 'No production log for this shift.' }); res.json(log); },
         csv(req, res) {
           if (deny(req, res)) return; const log = shiftLog(req.line, String(req.query.shift || '')); if (!log) return res.status(404).json({ error: 'No production log for this shift.' });
           res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="production-log-${log.shift.id.replace(/[^\w.-]/g, '_')}.csv"`); res.send('﻿' + csv(log));

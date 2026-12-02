@@ -1,0 +1,84 @@
+/* Planned stops booked in advance. One colour everywhere: planned-stop blue (#4f8ff7, the graph and banner colour) on deep
+   navy ink. The shift bar is the one bold element: the whole shift at a glance, with the stop being booked drawn on it. */
+:root{--stop:#4f8ff7;--stop-ink:#06142e;--stop-soft:#4f8ff724}
+
+.stop-sheet{width:min(720px,calc(100vw - 24px))}
+.stop-sheet-lead{margin:0 0 14px;color:var(--text-2);font-size:16px;line-height:1.45}
+
+.stop-bar{margin:0 0 18px}
+.stop-bar-track{position:relative;height:56px;border-radius:12px;background:var(--surface-2,#1b2532);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line,#354355)}
+.stop-bar-hour{position:absolute;top:0;bottom:0;width:1px;background:var(--line,#354355)}
+.stop-bar-rest{position:absolute;top:10px;bottom:10px;border-radius:6px;background:var(--rest,#ffda32);opacity:.85}
+.stop-bar-stop{position:absolute;top:6px;bottom:6px;border-radius:7px;background:var(--stop);color:var(--stop-ink);display:flex;align-items:center;overflow:hidden;min-width:4px}
+.stop-bar-stop span{padding:0 7px;font-size:13px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop-bar-stop.done{opacity:.45}
+.stop-bar-stop.missed{background:repeating-linear-gradient(135deg,var(--stop) 0 5px,transparent 5px 10px);box-shadow:inset 0 0 0 2px var(--stop);color:#fff}
+.stop-bar-stop.draft{background:var(--stop-soft);box-shadow:inset 0 0 0 2px var(--stop);animation:stop-draft 1.6s ease-in-out infinite}
+.stop-bar-stop.draft.bad{background:#c4162a33;box-shadow:inset 0 0 0 2px #f2495c;animation:none}
+.stop-bar-now{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 0 1px #0008}
+.stop-bar-scale{position:relative;height:20px;margin-top:4px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.stop-bar-scale span{position:absolute;transform:translateX(-50%)}
+@keyframes stop-draft{50%{background:#4f8ff745}}
+
+.stop-list{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
+.stop-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:10px 8px 10px 14px;border-radius:14px;background:var(--surface-2,#1b2532);border-left:5px solid var(--stop)}
+.stop-list-time{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.stop-list-what{display:flex;flex-direction:column;min-width:0}
+.stop-list-what strong{font-size:17px}.stop-list-what small{color:var(--text-3);font-size:14px}
+.stop-list em{font-style:normal;font-size:14px;font-weight:700;color:var(--stop)}
+.stop-list li.now em{color:#fff;background:var(--stop);padding:3px 10px;border-radius:999px}
+.stop-list li.done{opacity:.6}
+.stop-list li.missed{border-left-style:dashed}.stop-list li.missed em{color:#f2495c}
+
+.stop-form{display:grid;gap:16px}
+.stop-start{display:flex;align-items:center;gap:14px;font-weight:700;white-space:nowrap}
+.stop-start input{min-height:56px;font-size:24px;font-weight:800;padding:0 14px;border-radius:12px;font-variant-numeric:tabular-nums}
+.stop-chips{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.stop-chips legend{font-weight:700;margin-bottom:8px;padding:0}
+.stop-chips button{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line,#354355);background:var(--surface-2,#1b2532);color:inherit;font:inherit;font-size:16px;font-weight:650;cursor:pointer}
+.stop-chips button[aria-pressed=true]{background:var(--stop);border-color:var(--stop);color:var(--stop-ink)}
+.stop-chips button:focus-visible,.stop-other input:focus-visible{outline:3px solid var(--stop);outline-offset:2px}
+.stop-other input{width:96px;min-height:48px;border-radius:12px;padding:0 12px;font-size:16px}
+.stop-preview{display:flex;align-items:center;gap:8px;margin:0;font-size:18px;font-weight:750;color:var(--stop);font-variant-numeric:tabular-nums}
+.stop-preview.bad{color:#f2495c}
+.stop-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.stop-actions .btn{flex:1 1 200px}
+
+/* Reminder card: the rest card's shape in blue. */
+.rest-card.stop-card{background:var(--stop);color:var(--stop-ink)}
+
+/* At the booked time: a dialog with the stop ready to start. */
+.modal.stop-due{width:min(520px,calc(100vw - 24px));padding:28px 28px 22px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;border-top:8px solid var(--stop)}
+.stop-due-icon{width:76px;height:76px;display:grid;place-items:center;border-radius:22px;background:var(--stop);color:var(--stop-ink)}
+.stop-due h2{margin:0;font-size:30px}
+.stop-due p{margin:0;font-size:19px;line-height:1.5}.stop-due p span{color:var(--text-2);font-size:16px}
+.stop-due-note{color:#ffb357!important;font-size:16px!important}
+.stop-due-actions{display:grid;gap:10px;width:100%;margin-top:6px}
+.stop-due-actions .btn{min-height:60px;font-size:19px}
+.stop-due-foot{color:var(--text-3);font-size:14px}
+
+/* Production log: booked stops on the graph. */
+.booked-band{fill:var(--stop);fill-opacity:.1;stroke:var(--stop);stroke-opacity:.7;stroke-dasharray:5 4;stroke-width:1.5}
+.now-mark line{stroke:#fff;stroke-opacity:.75;stroke-width:1.5}
+.now-mark text,.plan-end text{font-size:12px;font-weight:750;paint-order:stroke;stroke:var(--surface-1,#111);stroke-width:3px}
+.now-mark text{fill:#fff}.plan-end text{fill:var(--text-2)}
+.plan-line.projection{stroke-opacity:.45}
+
+@media(max-width:600px){.stop-list li{grid-template-columns:minmax(0,1fr) auto auto;row-gap:4px}.stop-list-time{grid-column:1/-1;font-size:17px}.stop-start input{font-size:20px}}
+@media(prefers-reduced-motion:reduce){.stop-bar-stop.draft{animation:none}}
+.booked-missed{stroke:var(--stop);stroke-opacity:.6;stroke-width:1}
+.booked-strip{fill:var(--stop-soft);stroke:var(--stop);stroke-width:1.5;stroke-dasharray:4 3}
+.production-chart .next-rest.next-stop{background:#4f8ff726;color:#a8c8ff}.production-chart .next-rest.next-stop i{background:var(--stop)}
+
+/* The due popup is all planned-stop blue, so it never reads as a normal dialog (agreed 2026-12-02). */
+.stop-due-overlay{background:#06142ecc}
+.modal.stop-due{background:var(--stop);color:var(--stop-ink);border:0;box-shadow:0 24px 70px #000a}
+.modal.stop-due h2{color:var(--stop-ink);font-size:34px;font-weight:850}
+.modal.stop-due p span,.modal.stop-due .stop-due-foot{color:var(--stop-ink);opacity:.75}
+.modal.stop-due .stop-due-icon{background:var(--stop-ink);color:var(--stop)}
+.modal.stop-due .stop-due-note{color:var(--stop-ink)!important;font-weight:700;background:#ffffff40;padding:8px 12px;border-radius:10px}
+.modal.stop-due .btn.primary{background:var(--stop-ink);color:#fff;border-color:var(--stop-ink)}
+.modal.stop-due .btn.secondary{background:transparent;color:var(--stop-ink);border:2px solid var(--stop-ink)}
+.modal.stop-due .btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.modal.stop-due .form-error{background:#fff;color:#a3101f}
+.modal.stop-due p,.modal.stop-due p strong{color:var(--stop-ink)}

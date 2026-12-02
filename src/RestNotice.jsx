@@ -5,11 +5,11 @@ import './rest-notice.css';
 
 // Fixed rest reminders (agreed 2026-12-02), on tablets and TVs. Rest starts and ends by itself; nothing here needs a tap.
 //   5 min before: a small card "Rest at 11:30".
-//   At the start: the whole screen turns rest yellow with a big countdown. One tap (or 20 s) folds it into a strip,
+//   At the start: the whole screen turns rest yellow with a big countdown. One tap (or 7 s) folds it into a strip,
 //   so operators can still enter rejects during rest.
 //   2 min before the end: "Back to work at 12:15".
 // Tablets play a short tone at each step (TVs stay quiet).
-const SOON_MS = 5 * 60000, ENDING_MS = 2 * 60000, TAKEOVER_MS = 20000;
+const SOON_MS = 5 * 60000, ENDING_MS = 2 * 60000, TAKEOVER_MS = 7000;
 export const clockText = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 export const countdown = ms => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
 
@@ -30,7 +30,7 @@ export function restPhase(rests, t) {
   return { phase: null, rest: next };
 }
 
-function chime(kind) {
+export function chime(kind) {
   try {
     const Context = window.AudioContext || window.webkitAudioContext; if (!Context) return;
     const ctx = new Context(), notes = kind === 'start' ? [784, 988, 1175] : kind === 'ending' ? [1175, 988] : [988];
@@ -67,7 +67,7 @@ export default function RestNotice({ rests, serverTime, sound = false, strip = t
       <button className="rest-card-close" aria-label="Close reminder" onClick={() => close('soon')}><X size={18}/></button>
     </div>;
   }
-  // The takeover: the first 20 s of a rest, until someone taps it away.
+  // The takeover: the first 7 s of a rest, until someone taps it away.
   if (phase === 'resting' && now - rest.from < TAKEOVER_MS && !closed[`${key}:takeover`]) {
     return <button type="button" className="rest-takeover" onClick={() => close('takeover')} aria-label={`Rest until ${clockText(rest.to)}. Tap to continue working on the screen.`}>
       <span className="rest-takeover-word">Rest</span>

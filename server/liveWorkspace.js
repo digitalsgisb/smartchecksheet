@@ -6,11 +6,13 @@ import { finiteNumber, requireText, requireOvertime, slotNow, emptyTimer, shiftS
 import { oeeFromLive, timersFromLive, machineStatusNames } from '../shared/oee.js';
 import { applyHenkatenEdit } from './henkatenLog.js';
 import { restAt, restScheduleId } from '../shared/restSchedule.js';
+import { trackBookingGap, bookingCut, overlapMs } from '../shared/plannedStops.js';
+import { plannedModes } from './productionLog.js';
 
 // Each machine owns its MQTT client, telemetry clock, records and command queue.
 // modelsFromSheet: true when this line has a Models Apps Script link; setup then takes the model list fetched by the route.
 // piSettings: settings saved in the app for this line's Pi (Google Sheets link), re-sent retained on every broker connect.
-export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null, restWindows = null }) {
+export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null, restWindows = null, bookings = () => [] }) {
   const { line } = config;
   // Shift History: what the server saw happen to the shift, in plain words.
   const note = (title, detail = '', actor = '', shiftId = state.shift?.id) => { try { history?.log(line, { shiftId, title, detail, actor }); } catch (error) { console.error('Shift history:', error.message); } };
@@ -49,6 +51,19 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   // Setting a schedule twice is harmless, so unlike commands it is re-sent whenever the Pi reports a different one (at most every 20 s).
   let restSentAt = 0, restSentId = null;
   const currentRests = () => restWindows && state.shift?.status === 'active' ? restWindows(state.shift) : [];
+  // Planned stops booked in advance: the Pi does not know them, so the server keeps the plan flat through them. Booked time
+  // the line spent outside a planned state (state.bookingGaps) comes off the Pi's plan for that part of the hour.
+  const currentBookings = () => { try { return state.shift ? bookings(state.shift) || [] : []; } catch (error) { console.error('Planned stops:', error.message); return []; } };
+  let gapSeenAt = NaN;
+  const hourFloor = t => t - t % 3600000;
+  const cycleNow = p => Number(p?.standard_cycle_time) || Number(state.setup?.cycle) || 0;
+  // A finished hour part from the Pi, less the booked time that ran without a planned stop (piPlan keeps the Pi's own figure).
+  function hourRow(p, rows, target = state) {
+    const to = Date.parse(p.finalized_at) || Date.now(), earlier = rows.filter(r => r.slot === p.hour_slot && Number.isFinite(r.to) && r.to < to).map(r => r.to);
+    const from = Math.max(hourFloor(to - 1), ...earlier, Date.parse(target.shift?.startAt) || 0);
+    const cut = target === state ? Math.min(Number(p.plan) || 0, bookingCut(state.bookingGaps, from, to, cycleNow(p))) : 0;
+    return { id: hourId(p), shiftId: p.shift_id, slot: p.hour_slot, model: p.model, lot: p.lot_number, plan: (Number(p.plan) || 0) - cut, ...(cut ? { piPlan: p.plan } : {}), actual: p.actual, restMinutes: p.rest_time, to };
+  }
   function syncRests(reported) {
     if (!restWindows || !broker?.connected || !state.shift || state.shift.status !== 'active') return;
     const windows = currentRests(), id = restScheduleId(state.shift.id, windows);
@@ -58,7 +73,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   }
   function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(line, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
-    return { ...state, line, mode, rests: currentRests(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
+    return { ...state, line, mode, rests: currentRests(), bookings: currentBookings(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(line),
       oeeHistory: db.prepare('SELECT shift_id AS shiftId, updated_at AS updatedAt, model, oee, availability, performance, quality, total_product_count AS output, total_reject AS rejects FROM shift_oee WHERE line=? ORDER BY updated_at DESC LIMIT 6').all(line),
       commands: db.prepare('SELECT id,kind,status,created_at AS createdAt FROM commands WHERE line=? ORDER BY created_at DESC LIMIT 8').all(line) };
@@ -91,7 +106,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     if (state.shift?.status === 'active' && state.shift.id !== p.id) { note('Shift ended', `Replaced by ${p.id}`, actor); state.shift.status = 'ended'; createReport(actor); }
     note('Shift started', shiftText(p), actor, p.id);
     state.shift = { ...p, status: 'active' }; state.pendingShift = null; state.setup = null;
-    state.hourly = []; state.rejects = []; state.downtime = []; state.parameters = []; state.verification = [];
+    state.hourly = []; state.rejects = []; state.downtime = []; state.parameters = []; state.verification = []; state.bookingGaps = [];
     state.live = { actual: 0, modelActual: 0, shiftActual: 0, plan: 0, cycle: 0, mode: 'NORMAL', status: 'Waiting for setup', slot: slotNow(), timestamp: new Date().toISOString() };
     state.timer = emptyTimer(state.timer.revision + 1);
     // Each shift starts with a clean 4M board; the previous shift's problems are kept in its report.
@@ -235,6 +250,12 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
           else state.live = { actual: p.hourly_output || 0, modelActual: p.product_count || 0, shiftActual: p.total_product_count || 0, plan: p.live_plan || 0, cycle: p.current_cycle_time || 0, mode: p.current_mode, status: machineStatusNames[p.machine_status] || 'Waiting', slot: p.hour_slot, timestamp: new Date().toISOString(),
             statusCode: Number.isInteger(p.machine_status) ? p.machine_status : null, waterjet: Number.isFinite(p.waterjet_output) ? p.waterjet_output : null, forming: Number.isFinite(p.forming_output) ? p.forming_output : null, standardCycle: Number(p.standard_cycle_time) || 0, hourTarget: Number(p.hourly_plan) || 0, ...modelCounts, totalReject: Number(p.total_reject) || 0, timers: timersFromLive(p), oee: oeeFromLive(p) };
           trackOee(p);
+          if (state.shift?.status === 'active' && p.shift_id === state.shift.id) {
+            const now = Date.now(); state.bookingGaps = trackBookingGap(state.bookingGaps || [], { bookings: currentBookings(), now, last: gapSeenAt, covered: plannedModes.includes(p.current_mode) }); gapSeenAt = now;
+            // The running part of the hour: from the top of the hour, or the last part the Pi closed in it (model/lot change).
+            const from = Math.max(hourFloor(now), ...state.hourly.filter(r => r.slot === p.hour_slot && Number.isFinite(r.to)).map(r => r.to), Date.parse(state.shift.startAt) || 0);
+            const cut = bookingCut(state.bookingGaps, from, now, cycleNow(p)); if (cut) state.live.plan = Math.max(0, state.live.plan - cut);
+          } else gapSeenAt = NaN;
           // Production log: the server notes when each counter goes up (see productionLog.js).
           try { production?.observe(line, p.shift_id, { output: p.total_product_count, forming: p.forming_output, waterjet: p.waterjet_output }, { date: p.date, shift: p.shift, startAt: state.shift?.startAt, endAt: state.shift?.endAt, cycle: p.standard_cycle_time, model: p.model, lot: p.lot_number, plan: p.hourly_plan, mode: p.current_mode === 'NORMAL' && p.machine_status === 2 ? 'DELAY' : p.current_mode }); } catch (error) { console.error('Production log:', error.message); }
           if (p.downtime_session) applyTimer({ state: p.downtime_session });
@@ -249,7 +270,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
         }
         if (topic === 'smartchecksheet/hourly') {
           const id = hourId(p);
-          if (!state.hourly.some(r => r.id === id) && p.shift_id === state.shift?.id) state.hourly.push({ id, shiftId: p.shift_id, slot: p.hour_slot, model: p.model, lot: p.lot_number, plan: p.plan, actual: p.actual, restMinutes: p.rest_time });
+          if (!state.hourly.some(r => r.id === id) && p.shift_id === state.shift?.id) state.hourly.push(hourRow(p, state.hourly));
         }
         if (topic === `${line.toLowerCase()}/shift_form_result`) {
           commandStatus(p.source_payload?.event_id, p.status === 'active' ? 'confirmed' : p.status === 'pending' ? 'scheduled' : p.status === 'ended' ? 'confirmed' : 'rejected', p.message);
@@ -275,7 +296,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     if (record.shiftId !== target.shift?.id) return;
     if (e.event_type === 'hourly.finalized') {
       const id = hourId(p);
-      if (!target.hourly.some(row => row.id === id)) target.hourly.push({ id, shiftId: record.shiftId, slot: p.hour_slot, model: p.model, lot: p.lot_number, plan: p.plan, actual: p.actual, restMinutes: p.rest_time });
+      if (!target.hourly.some(row => row.id === id)) target.hourly.push({ ...hourRow(p, target.hourly, target), shiftId: record.shiftId });
     }
     if (e.event_type === 'reject.recorded' && !target.rejects.some(row => row.id === record.id)) {
       const row = { ...record, slab: Number(p.slab_quantity || 0), returnRoll: Number(p.return_roll_quantity || 0), ng: Number(p.ng_quantity || 0), loft: Number(p.loft_quantity || 0), code: p.ng_code || p.slab_code || p.loft_code, remarks: sent.remarks || '' };
@@ -336,6 +357,8 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     snapshot, ingest,
     // Rest times were edited: send the new windows with the next telemetry.
     restsChanged() { restSentId = null; restSentAt = 0; broadcast(); },
+    bookingsChanged() { broadcast(); },
+    bookingGapMs(from, to) { return overlapMs(state.bookingGaps, from, to); },
     action(kind, payload, actor, sheetModels) {
       models = sheetModels || config.models;
       if (!telemetryFresh() && !['henkaten', 'report', 'verify'].includes(kind)) throw new Error(line + ' Python is disconnected. No command was sent.');

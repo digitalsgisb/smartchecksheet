@@ -5,17 +5,29 @@ import { describeCommand } from './shiftHistory.js';
 import { applyHenkatenEdit } from './henkatenLog.js';
 import { segmentWindow, fixedPlan, planLoweringCategories } from '../shared/hourlyPlan.js';
 import { restAt, timerElapsedSeconds } from '../shared/restSchedule.js';
+import { trackBookingGap, overlapMs } from '../shared/plannedStops.js';
 
 // Each line has an independent closure and SQLite key. No machine connection or simulator.
-export function createManualWorkspace({ db, line, onChange = () => {}, history = null, henkaten = null, restWindows = () => [] }) {
+export function createManualWorkspace({ db, line, onChange = () => {}, history = null, henkaten = null, restWindows = () => [], bookings = () => [] }) {
   const storageKey = 'manual:' + line;
   let state = JSON.parse(db.prepare('SELECT value FROM state WHERE line=?').get(storageKey)?.value || JSON.stringify({ ...seedState(false), line }));
   function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(storageKey, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
-    return { ...state, mode: 'manual', rests: currentRests(), connected: true, machineConnected: false, serverTime: Date.now(), oeeUrl: '', models: [], people: { supervisors: [], leaders: [], operators: [], quality: [] }, commands: [],
+    return { ...state, mode: 'manual', rests: currentRests(), bookings: currentBookings(), connected: true, machineConnected: false, serverTime: Date.now(), oeeUrl: '', models: [], people: { supervisors: [], leaders: [], operators: [], quality: [] }, commands: [],
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(storageKey) };
   }
   const currentRests = () => state.shift?.status === 'active' ? restWindows(state.shift) : [];
+  const currentBookings = () => { try { return state.shift ? bookings(state.shift) || [] : []; } catch (error) { console.error('Planned stops:', error.message); return []; } };
+  // Booked planned stops keep the plan flat even when no stop was started: the booked time the line spent outside rest and a
+  // running Schedule / Planned Stop timer (state.bookingGaps) is added to the planned seconds of the running hour.
+  let gapSeenAt = NaN;
+  function followBookings(now) {
+    if (state.shift?.status !== 'active') { gapSeenAt = NaN; return; }
+    const t = state.timer, covered = !!state.live.restSince || t.status === 'running' && !t.pausedAt && planLoweringCategories.includes(t.category);
+    const gaps = state.bookingGaps || [], before = overlapMs(gaps, -Infinity, Infinity);
+    state.bookingGaps = trackBookingGap(gaps, { bookings: currentBookings(), now, last: gapSeenAt, covered }); gapSeenAt = now;
+    const added = overlapMs(state.bookingGaps, -Infinity, Infinity) - before; if (added > 0) state.live.plannedLost = (Number(state.live.plannedLost) || 0) + added / 1000;
+  }
   // While resting, a timer change that would set the mode decides the mode after rest instead (live.resumeMode).
   const afterTimer = (mode, status) => { if (state.live.restSince) { state.live.resumeMode = mode; return; } state.live.mode = mode; state.live.status = status; };
   // Fixed rest times, by the server clock: rest starts and ends by itself. A running downtime timer pauses for the rest
@@ -74,7 +86,7 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
     state.shift = { ...p, status: 'active' }; state.pendingShift = null; state.setup = null;
     state.hourly = []; state.rejects = []; state.downtime = []; state.parameters = []; state.verification = [];
     state.live = { actual: 0, modelActual: 0, shiftActual: 0, plan: 0, cycle: 0, mode: 'NORMAL', status: 'Waiting for setup', slot: slotNow(), timestamp: new Date().toISOString() };
-    state.timer = emptyTimer(state.timer.revision + 1);
+    state.timer = emptyTimer(state.timer.revision + 1); state.bookingGaps = [];
     // Each shift starts with a clean 4M board; the previous shift's problems are kept in its report.
     state.henkaten = freshHenkaten(); state.issues = [];
     issue('man', `Confirm manpower for ${p.shift} shift`, actor);
@@ -220,9 +232,11 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
     report(id) { return db.prepare('SELECT snapshot FROM reports WHERE id=? AND line=?').get(id, storageKey); },
     henkatenEdited(entry, actor) { if (applyHenkatenEdit(state, entry)) commit(`Henkaten ${entry.status === 'void' ? 'voided' : 'edited'}: ${entry.category}`, actor); },
     restsChanged() { onChange(line); },
+    bookingsChanged() { onChange(line); },
+    bookingGapMs(from, to) { return overlapMs(state.bookingGaps, from, to); },
     tick() {
       if (state.pendingShift && Date.parse(state.pendingShift.startAt) <= Date.now()) { try { history?.log(line, { shiftId: state.pendingShift.id, title: 'Queued shift started', detail: describeCommand('shift', state.pendingShift).detail, actor: 'Shift scheduler' }); } catch { /* history is best effort */ } activateShift(state.pendingShift, 'Shift scheduler'); commit('Scheduled shift activated'); }
-      followRest(Date.now());
+      followRest(Date.now()); followBookings(Date.now());
       if (state.timer.status === 'running' && state.timer.targetMinutes > 0 && timerElapsedSeconds(state.timer) >= state.timer.targetMinutes * 60) applyAction('timer', { action: 'stop' }, 'Timer');
       if (state.shift?.status === 'active' && state.shift.endAt && Date.parse(state.shift.endAt) <= Date.now() && state.timer.status === 'idle') applyAction('end', {}, 'Shift scheduler');
       if (state.shift?.status === 'active' && state.setup && state.live.slot !== slotNow()) { finalizeHour({ standard: true }); state.live.slot = slotNow(); refreshPlan(); commit('Hour finalized'); }

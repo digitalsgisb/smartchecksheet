@@ -4,6 +4,8 @@ import { api, lineUrl } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import './production-log.css';
 import { modeColors, modeNames } from '../shared/modeColors.js';
+import { mergeWindows, overlapMs, liveBookings } from '../shared/plannedStops.js';
+import './planned-stops.css';
 
 // Production log: when each piece came out, as hourly bars and a running-total line per counter, with stops (gaps) shaded and listed.
 // Tapping an hour filters the page to that hour. Time the server received nothing is hatched grey ("No data"), never shown as a stop.
@@ -61,7 +63,7 @@ function modelSections(log, from, to) {
 // Planned pieces of a section by time t: each lot part at its model's standard rate (60 / minutes per piece, the fixed-plan
 // rule), flat through planned stops (rest, planned stop, model change). Not the Pi's hourly_plan: it can be the whole-shift target.
 function sectionPlan(log, s, t) {
-  const planned = (log.planned || []).map(p => [p.from, p.to]), work = (a, b) => b <= a ? 0 : b - a - planned.reduce((sum, [p, q]) => sum + Math.max(0, Math.min(q, b) - Math.max(p, a)), 0);
+  const planned = mergeWindows(log.planned || []), work = (a, b) => b <= a ? 0 : b - a - planned.reduce((sum, [p, q]) => sum + Math.max(0, Math.min(q, b) - Math.max(p, a)), 0);
   const perHour = cycle => Number(cycle) > 0 ? 60 / Number(cycle) : 0, fallback = perHour(log.shift.cycle);
   return s.parts.reduce((sum, p, i) => { const a = i ? p.from : s.from, b = Math.min(t, s.parts[i + 1] ? s.parts[i + 1].from : s.to), rate = perHour(p.cycle) || fallback; return sum + rate * work(a, b) / 3600000; }, 0);
 }
@@ -76,7 +78,10 @@ function Chart({ log, shown, focus, range }) {
   const series = Object.entries(log.counters).filter(([key]) => shown.includes(key));
   const firstCover = log.coverage[0]?.from, lastCover = log.coverage.at(-1)?.to;
   // bx0..bx1 is the whole range (shift or hour); x0..x1 is what is on screen, the same unless zoomed.
-  const bx0 = range ? range.from : Math.min(...[Date.parse(log.shift.startAt), firstCover].filter(Number.isFinite)), bx1 = range ? range.to : log.live ? Date.now() : Math.max(...[lastCover, ...series.map(([, c]) => c.ticks.at(-1)?.at)].filter(Number.isFinite));
+  // The whole shift runs to its scheduled end (agreed 2026-12-02): data stops at dataEnd (now, or the last data of an ended
+  // shift); after now the plan goes on as a fainter projection, with the rests and booked planned stops still to come.
+  const dataEnd = log.live ? Date.now() : Math.max(...[lastCover, ...series.map(([, c]) => c.ticks.at(-1)?.at)].filter(Number.isFinite)), shiftEnd = Date.parse(log.shift.endAt);
+  const bx0 = range ? range.from : Math.min(...[Date.parse(log.shift.startAt), firstCover].filter(Number.isFinite)), bx1 = range ? range.to : Math.max(dataEnd, Number.isFinite(shiftEnd) ? shiftEnd : dataEnd);
   const x0 = view ? Math.max(bx0, view.from) : bx0, x1 = view ? Math.min(bx1, view.to) : bx1;
   // Whole shift: the shift's running total; a line starts where its data starts (catch-up pieces are a starting level, not a jump from 0).
   // One hour: pieces in that hour counted up from 0, so the line ends at the hour's bar.
@@ -86,8 +91,8 @@ function Chart({ log, shown, focus, range }) {
     const slow = slowPieces(c.ticks, log.shift.cycle);
     if (range) { let sum = 0; const pts = c.ticks.filter(t => !t.catchup && t.at >= bx0 && t.at <= bx1).map(t => ({ at: t.at, qty: t.qty, total: sum += t.qty })); return { key, label: c.label, slow, segs: [{ from: bx0, to: bx1, start: 0, pts }], pts }; }
     const start = c.ticks[0]?.catchup ? c.ticks[0].total : (c.ticks[0]?.total || 0) - (c.ticks[0]?.qty || 0), shiftAt = t => c.ticks.filter(p => p.at <= t).at(-1)?.total ?? start;
-    const segs = sectioned ? sections.map(s => { const base = shiftAt(s.from); return { from: s.from, to: s.to, start: 0, pts: c.ticks.filter(p => p.at > s.from && p.at <= s.to).map(p => ({ ...p, total: p.total - base })) }; })
-      : [{ from: c.ticks[0]?.catchup ? c.ticks[0].at : bx0, to: bx1, start, pts: c.ticks }];
+    const segs = sectioned ? sections.filter(s => s.from < dataEnd).map(s => { const base = shiftAt(s.from); return { from: s.from, to: Math.min(s.to, dataEnd), start: 0, pts: c.ticks.filter(p => p.at > s.from && p.at <= s.to).map(p => ({ ...p, total: p.total - base })) }; })
+      : [{ from: c.ticks[0]?.catchup ? c.ticks[0].at : bx0, to: dataEnd, start, pts: c.ticks }];
     return { key, label: c.label, slow, segs, pts: segs.flatMap(g => g.pts), shiftAt };
   });
   const segAt = (l, t) => l.segs.find(g => t >= g.from && t <= g.to) || l.segs.at(-1);
@@ -96,22 +101,34 @@ function Chart({ log, shown, focus, range }) {
   // Plan: a dotted line of the planned pieces adding up (one hour: from 0 at the top of the hour; whole shift with models: from 0 at each model).
   const hours = log.hours || [], hasPlan = sectioned || hours.some(h => (h.inProgress ? h.target : h.plan) > 0), planBase = range ? planAt(hours, bx0) : 0;
   const planEdges = (a, b) => [a, ...(log.planned || []).flatMap(p => [p.from, p.to]).filter(t => t > a && t < b), b];
-  const planLines = !hasPlan ? [] : sectioned ? sections.map(s => planEdges(s.from, Math.min(s.to, bx1)).map(t => ({ at: t, total: sectionPlan(log, s, t) })))
-    : [[x0, ...hours.flatMap(h => [h.from, h.to, ...(h.planned || []).flat()]).filter(t => t > x0 && t < x1), x1].sort((a, b) => a - b).map(t => ({ at: t, total: planAt(hours, t) - planBase }))];
-  const planPts = planLines.flat(), planValue = t => sectioned ? sectionPlan(log, sectionAt(t), t) : planAt(hours, t) - planBase;
+  const planTo = range ? x1 : Math.min(x1, dataEnd);
+  const planLines = !hasPlan ? [] : sectioned ? sections.filter(s => s.from < dataEnd).map(s => planEdges(s.from, Math.min(s.to, dataEnd)).map(t => ({ at: t, total: sectionPlan(log, s, t) })))
+    : [[x0, ...hours.flatMap(h => [h.from, h.to, ...(h.planned || []).flat()]).filter(t => t > x0 && t < planTo), planTo].sort((a, b) => a - b).map(t => ({ at: t, total: planAt(hours, t) - planBase }))];
+  const pastPlan = t => sectioned ? sectionPlan(log, sectionAt(t), t) : planAt(hours, t) - planBase;
+  // Projection: from now at the running model's standard rate, flat through the rests and booked stops still to come.
+  const ahead = mergeWindows([...(log.rests || []), ...liveBookings(log.bookings)]), lastPart = sections.at(-1)?.parts.at(-1), rateNow = Number(lastPart?.cycle || log.shift.cycle) > 0 ? 60 / Number(lastPart?.cycle || log.shift.cycle) : 0;
+  const projecting = !range && log.live && hasPlan && rateNow > 0 && bx1 > dataEnd, planNow = projecting ? pastPlan(dataEnd) : 0;
+  const workAhead = t => Math.max(0, t - dataEnd - overlapMs(ahead, dataEnd, t));
+  const projectAt = t => planNow + rateNow * workAhead(t) / 3600000;
+  const projection = projecting ? [dataEnd, ...ahead.flat().filter(t => t > dataEnd && t < bx1), bx1].map(t => ({ at: t, total: projectAt(t) })) : [];
+  const planValue = t => projecting && t > dataEnd ? projectAt(t) : pastPlan(t);
+  // The shift's plan by its end: every model's plan so far plus the projection (the number under the end of the dotted line).
+  const planByEnd = projecting ? Math.round((sectioned ? sections.filter(s => s.from < dataEnd).reduce((sum, s) => sum + sectionPlan(log, s, Math.min(s.to, dataEnd)), 0) : planNow) + rateNow * workAhead(bx1) / 3600000) : null;
+  const planPts = [...planLines.flat(), ...projection];
   // The pieces axis covers what is on screen: each line's level at the left edge and every step inside the window.
   const visible = lines.flatMap(l => [view ? valueAt(l, x0) : l.segs[0].start, ...l.pts.filter(p => !view || p.at >= x0 && p.at <= x1).map(p => p.total)]);
   const yMax = Math.max(1, ...visible, ...planPts.filter(p => !view || p.at >= x0 && p.at <= x1).map(p => p.total)), lowest = view ? Math.min(...visible) : range || sectioned ? 0 : Math.min(...lines.map(l => l.segs[0].start), ...(planPts.length ? [0] : []));
   // With models, a strip under the plot names each model run (the time labels move down).
-  const h = sectioned ? 324 : 300, m = { l: 48, r: 16, t: 30, b: sectioned ? 52 : 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
+  const h = (width < 600 ? 300 : 440) + (sectioned ? 24 : 0), m = { l: 48, r: 16, t: 30, b: sectioned ? 52 : 28 }, iw = width - m.l - m.r, ih = h - m.t - m.b;
   const step = Math.max(1, Math.ceil((yMax - Math.min(lowest, yMax - 1)) / 4)), yMin = Math.floor(Math.max(0, lowest) / step) * step;
   const sx = t => m.l + (t - x0) / Math.max(1, x1 - x0) * iw, sy = v => m.t + ih - (v - yMin) / Math.max(1, yMax - yMin) * ih;
   const yTicks = Array.from({ length: Math.floor((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
   // Time labels every 15 s … 2 h, whichever gives at most about 8 (Malaysia has no DST, so whole steps from the epoch land on round times).
   const every = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].map(n => n * 60000).find(n => (x1 - x0) / n <= 8) || 7200000, xTicks = []; for (let t = Math.ceil(x0 / every) * every; t <= x1; t += every) xTicks.push(t);
   const edges = xTicks.length < 2, seconds = every < 60000;
-  const running = log.live && Date.now() - x1 < 15000;
-  const holes = []; let at = x0; for (const c of log.coverage) { if (c.to < x0) continue; if (c.from - at > 15000) holes.push([at, Math.min(c.from, x1)]); at = Math.max(at, c.to); } if (!running && x1 - at > 15000) holes.push([at, x1]);
+  // "No data" only up to now; after now is the future, not missing data. An ended shift shows its missing end as no data.
+  const holeEnd = Math.min(x1, log.live && !range ? dataEnd : x1), running = log.live && Date.now() - holeEnd < 15000;
+  const holes = []; let at = x0; for (const c of log.coverage) { if (c.to < x0) continue; if (c.from - at > 15000) holes.push([at, Math.min(c.from, holeEnd)]); at = Math.max(at, c.to); } if (!running && holeEnd - at > 15000) holes.push([at, holeEnd]);
   const clip = ([a, b]) => [Math.max(a, x0), Math.min(b, x1)];
   // When the shift form was sent: before it the Pi had no shift to record under, so that stretch is "not started", not lost data.
   const started = !range && log.started?.at > Date.parse(log.shift.startAt) + 60000 ? log.started.at : null;
@@ -120,7 +137,11 @@ function Chart({ log, shown, focus, range }) {
   const gaps = log.gaps.filter(g => shown.includes(g.counter) && g.to > x0 && g.from < x1);
   // Line states as coloured bands (rest, planned stop, down, delay, model change), labelled in the strip above the plot.
   const bands = (log.modes || []).filter(s => modeColors[s.mode] && s.to > x0 && s.from < x1).map(s => ({ ...s, a: Math.max(s.from, x0), b: Math.min(s.to, x1) }));
-  const upcoming = (log.rests || []).find(r => r.to > Date.now());
+  // Booked planned stops: still to come (or running) dashed blue; one that ended without a stop hatched blue.
+  const booked = range ? [] : liveBookings(log.bookings).filter(b => b.to > x0 && b.from < x1 && (b.to > dataEnd || b.outcome === 'not taken')).map(b => ({ ...b, a: Math.max(b.from, x0), b2: Math.min(b.to, x1), missed: b.outcome === 'not taken' }));
+  const futureRests = range || !log.live ? [] : (log.rests || []).filter(r => r.to > dataEnd && r.from < x1).map(r => ({ ...r, a: Math.max(r.from, dataEnd, x0), b: Math.min(r.to, x1) }));
+  // The next thing coming: a rest or a booked planned stop.
+  const upcoming = [...(log.rests || []).map(r => ({ ...r, kind: 'rest' })), ...liveBookings(log.bookings).map(b => ({ ...b, kind: 'stop' }))].filter(r => r.to > Date.now()).sort((a, b) => a.from - b.from)[0];
   // Each slow piece (one-hour view, or zoomed in to an hour or less; across a whole shift it would paint most of the line): the wait before it is drawn amber.
   // Only the main counter's (waterjet on Sendayan, the count the summary uses): forming and waterjet trail each other by a piece, so both would overlap.
   const showSlow = range || view && x1 - x0 <= 3600000, slowKey = shown.includes(mainKey(log, shown)) ? mainKey(log, shown) : shown[0];
@@ -149,7 +170,8 @@ function Chart({ log, shown, focus, range }) {
     if (drag.current) { const g = geo.current, span = g.x1 - g.x0, shift = (drag.current.px - px) / g.iw * span, from = Math.min(g.bx1 - span, Math.max(g.bx0, drag.current.from + shift)); setView({ from, to: from + span }); return setHover(null); }
     if (px < m.l || px > m.l + iw) return setHover(null);
     const t = x0 + (px - m.l) / iw * (x1 - x0);
-    setHover({ px, t, band: bands.find(s => s.from <= t && s.to >= t), totals: lines.map(l => [l.key, l.label, valueAt(l, t), sectioned ? l.shiftAt(t) : null]), section: sectioned ? sectionAt(t) : null, plan: planPts.length ? Math.round(planValue(t)) : null, gap: gaps.find(g => g.from <= t && g.to >= t), hole: holes.some(([a, b]) => a <= t && b >= t) ? (started && t < started ? 'before' : 'gap') : null, slow: slows.find(s => s.a <= t && s.to >= t) });
+    const future = !range && log.live && t > dataEnd;
+    setHover({ px, t, future, booking: booked.find(b => b.from <= t && b.to >= t), band: bands.find(s => s.from <= t && s.to >= t), totals: future ? [] : lines.map(l => [l.key, l.label, valueAt(l, t), sectioned ? l.shiftAt(t) : null]), section: sectioned ? sectionAt(t) : null, plan: planPts.length ? Math.round(planValue(t)) : null, gap: gaps.find(g => g.from <= t && g.to >= t), hole: holes.some(([a, b]) => a <= t && b >= t) ? (started && t < started ? 'before' : 'gap') : null, slow: slows.find(s => s.a <= t && s.to >= t) });
   }
   function down(event) {
     if (view && event.pointerType === 'mouse' && event.button === 0) { drag.current = { px: event.clientX - event.currentTarget.getBoundingClientRect().left, from: x0 }; event.currentTarget.setPointerCapture(event.pointerId); return; }
@@ -158,28 +180,33 @@ function Chart({ log, shown, focus, range }) {
   const up = () => { drag.current = null; };
   return <div className={`production-chart${view ? ' zoomed' : ''}`} ref={box}>
     <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={move} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
-      <defs><pattern id={`${clipId}-delay`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill={modeColors.DELAY} fillOpacity=".5"/><line x1="0" y1="0" x2="0" y2="8" stroke={modeColors.DELAY} strokeWidth="4"/></pattern><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
+      <defs><pattern id={`${clipId}-delay`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill={modeColors.DELAY} fillOpacity=".5"/><line x1="0" y1="0" x2="0" y2="8" stroke={modeColors.DELAY} strokeWidth="4"/></pattern><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><pattern id={`${clipId}-missed`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#4f8ff7" strokeOpacity=".45" strokeWidth="4"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
       {yTicks.map(v => <g key={v}><line x1={m.l} x2={m.l + iw} y1={sy(v)} y2={sy(v)} className="grid"/><text x={m.l - 8} y={sy(v) + 4} textAnchor="end" className="axis">{v}</text></g>)}
       {(edges ? [x0, x1] : xTicks).map((t, i) => <text key={t} x={sx(t)} y={h - 8} textAnchor={edges ? (i ? 'end' : 'start') : 'middle'} className="axis">{clock(t, seconds)}</text>)}
       <g clipPath={`url(#${clipId})`}><g className="chart-reveal">
         {holes.map(clip).filter(([a, b]) => b > a).map(([a, b]) => <rect key={a} x={sx(a)} y={m.t} width={Math.max(1, sx(b) - sx(a))} height={ih} fill="url(#nodata-hatch)"/>)}
         {bands.map(s => <rect key={'band' + s.from} x={sx(s.a)} y={m.t} width={Math.max(1, sx(s.b) - sx(s.a))} height={ih} fill={s.mode === 'DELAY' ? `url(#${clipId}-delay)` : modeColors[s.mode]} className="mode-band"/>)}
+        {futureRests.map(r => <rect key={'rest' + r.from} x={sx(r.a)} y={m.t} width={Math.max(1, sx(r.b) - sx(r.a))} height={ih} fill={modeColors.REST} fillOpacity=".14"/>)}
+        {booked.map(b => <rect key={'bk' + b.id} x={sx(b.a)} y={m.t} width={Math.max(2, sx(b.b2) - sx(b.a))} height={ih} className={b.missed ? 'booked-missed' : 'booked-band'} fill={b.missed ? `url(#${clipId}-missed)` : undefined}/>)}
         {gaps.map(g => { const [a, b] = clip([g.from, g.to]); return <rect key={g.counter + g.from} x={sx(a)} y={m.t} width={Math.max(2, sx(b) - sx(a))} height={ih} className={`gap${focus === g.counter + g.from ? ' focused' : ''}`}/>; })}
         {planLines.filter(pts => pts.length > 1).map(pts => <polyline key={pts[0].at} points={pts.map(p => `${sx(p.at).toFixed(1)},${sy(p.total).toFixed(1)}`).join(' ')} className="plan-line"/>)}
+        {projection.length > 1 && <polyline points={projection.map(p => `${sx(p.at).toFixed(1)},${sy(p.total).toFixed(1)}`).join(' ')} className="plan-line projection"/>}
+        {!range && log.live && dataEnd > x0 && dataEnd < x1 && <g className="now-mark"><line x1={sx(dataEnd)} x2={sx(dataEnd)} y1={m.t} y2={m.t + ih}/><text x={sx(dataEnd) + 5} y={m.t + ih - 8}>Now</text></g>}
         {started && started > x0 && started < x1 && <g className="shift-start-mark"><line x1={sx(started)} x2={sx(started)} y1={m.t} y2={m.t + ih}/><text x={sx(started) + 5} y={m.t + 14}>Shift started {clock(started, false)}</text></g>}
         {sections.slice(1).map(s => <line key={'div' + s.from} x1={sx(s.from)} x2={sx(s.from)} y1={m.t} y2={m.t + ih} className="model-divider"/>)}
         {lines.map(l => <path key={l.key} d={path(l)} fill="none" stroke={colors[l.key]} strokeWidth="2" strokeLinejoin="round"/>)}
         {slows.map(s => <line key={s.key + s.to} x1={sx(s.a)} x2={sx(s.to)} y1={sy(s.level)} y2={sy(s.level)} className="slow-run"/>)}
         {slows.filter(s => sx(s.to) - sx(s.a) > 58).map(s => <text key={'t' + s.key + s.to} x={(sx(s.a) + sx(s.to)) / 2} y={sy(s.level) - 7} textAnchor="middle" className="slow-label">{dur(s.seconds)}</text>)}
       </g></g>
-      <g className="mode-strip">{bands.map(s => { const w = sx(s.b) - sx(s.a), mins = Math.round((s.to - s.from) / 60000), text = w > 110 ? `${modeNames[s.mode]} ${mins} min` : w > 52 ? modeNames[s.mode] : ''; return <g key={'strip' + s.from}><rect x={sx(s.a)} y={6} width={Math.max(2, w)} height={18} rx={4} fill={s.mode === 'DELAY' ? `url(#${clipId}-delay)` : modeColors[s.mode]}/>{text && <text x={sx(s.a) + 6} y={19} className={`mode-strip-label${s.mode === 'REST' ? ' dark' : ''}`}>{text}</text>}</g>; })}</g>
+      {planByEnd != null && projection.length > 1 && bx1 <= x1 && <g className="plan-end"><text x={sx(bx1) - 6} y={Math.min(m.t + ih - 24, sy(projection.at(-1).total) + 20)} textAnchor="end">Shift plan by end: {planByEnd}</text></g>}
+      <g className="mode-strip">{booked.map(b => { const w = sx(b.b2) - sx(b.a), text = w > 130 ? `${b.missed ? 'Not taken' : 'Booked'}: ${b.reason}` : w > 60 ? (b.missed ? 'Not taken' : 'Booked') : ''; return <g key={'bs' + b.id}><rect x={sx(b.a)} y={6} width={Math.max(2, w)} height={18} rx={4} className="booked-strip"/>{text && <text x={sx(b.a) + 6} y={19} className="mode-strip-label">{text}</text>}</g>; })}{bands.map(s => { const w = sx(s.b) - sx(s.a), mins = Math.round((s.to - s.from) / 60000), text = w > 110 ? `${modeNames[s.mode]} ${mins} min` : w > 52 ? modeNames[s.mode] : ''; return <g key={'strip' + s.from}><rect x={sx(s.a)} y={6} width={Math.max(2, w)} height={18} rx={4} fill={s.mode === 'DELAY' ? `url(#${clipId}-delay)` : modeColors[s.mode]}/>{text && <text x={sx(s.a) + 6} y={19} className={`mode-strip-label${s.mode === 'REST' ? ' dark' : ''}`}>{text}</text>}</g>; })}</g>
       {sectioned && <g className="model-strip" clipPath={`url(#${clipId})`}>{sections.map((s, i) => { const a = Math.max(s.from, x0), b = Math.min(s.to, x1); if (b <= a) return null; const w = sx(b) - sx(a), now = log.live && i === sections.length - 1, pcs = main ? valueAt(main, Math.min(s.to, bx1)) : null, text = `${s.model}${pcs != null ? ` · ${pcs} pcs` : ''}${now ? ' (now)' : ''}`;
         return <g key={'model' + s.from} className={`${i % 2 ? 'odd' : 'even'}${now ? ' now' : ''}`}><rect x={sx(a)} y={m.t + ih + 4} width={Math.max(2, w - 2)} height={20} rx={4}/>{s.parts.slice(1).filter(p => p.from > x0 && p.from < x1).map(p => <line key={p.from} x1={sx(p.from)} x2={sx(p.from)} y1={m.t + ih + 4} y2={m.t + ih + 10} className="lot-tick"/>)}{w > 48 && <text x={sx(a) + 6} y={m.t + ih + 18}>{w > text.length * 6.6 + 12 ? text : s.model}</text>}</g>; })}</g>}
       {hover && <line x1={hover.px} x2={hover.px} y1={m.t} y2={m.t + ih} className="crosshair"/>}
     </svg>
     {view && <button type="button" className="btn secondary chart-reset" onClick={() => setView(null)}>Reset zoom</button>}
-    {log.live && !range && upcoming && <span className="next-rest"><i/>{upcoming.from <= Date.now() ? 'Rest until' : 'Next rest'} {upcoming.from <= Date.now() ? clock(upcoming.to, false) : `${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`}</span>}
-    {hover && <div className="production-tooltip" style={{ left: Math.min(hover.px + 12, width - 190) }}><strong>{clock(hover.t)}</strong>{hover.band && <span className="mode-tip"><i style={{ background: modeColors[hover.band.mode] }}/>{modeNames[hover.band.mode]} {clock(hover.band.from, false)} – {clock(hover.band.to, false)} ({minutes(Math.round((hover.band.to - hover.band.from) / 1000))})</span>}{hover.section && <span className="model-tip">{hover.section.model}{(() => { const part = [...hover.section.parts].reverse().find(p => p.from <= hover.t) || hover.section.parts[0]; return part.lot ? ` · Lot ${part.lot}` : ''; })()} · {clock(hover.section.from, false)} – {log.live && hover.section === sections.at(-1) ? 'now' : clock(hover.section.to, false)}</span>}{hover.totals.map(([key, label, total, shift]) => <span key={key}><i style={{ background: colors[key] }}/>{label}: {total} pcs{shift != null ? ` (shift ${shift})` : ''}</span>)}{hover.plan != null && <span><i className="legend-plan-line"/>Plan: {hover.plan} pcs</span>}{hover.gap && <em className="gap-text">Stopped {minutes(hover.gap.seconds)} ({clock(hover.gap.from, false)} – {clock(hover.gap.to, false)})</em>}{hover.slow && <em className="slow-text">This piece took {dur(hover.slow.seconds)}, cycle {cycleText(hover.slow.cycle)}</em>}{hover.hole === 'before' ? <em>Shift not started yet (started {clock(started, false)})</em> : hover.hole && <em>No data received</em>}</div>}
+    {log.live && !range && upcoming && <span className={`next-rest${upcoming.kind === 'stop' ? ' next-stop' : ''}`}><i/>{upcoming.kind === 'stop' ? (upcoming.from <= Date.now() ? `${upcoming.reason} until ${clock(upcoming.to, false)}` : `Next: ${upcoming.reason} ${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`) : upcoming.from <= Date.now() ? `Rest until ${clock(upcoming.to, false)}` : `Next rest ${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`}</span>}
+    {hover && <div className="production-tooltip" style={{ left: Math.min(hover.px + 12, width - 190) }}><strong>{clock(hover.t)}</strong>{hover.booking && <span className="mode-tip"><i style={{ background: '#4f8ff7' }}/>{hover.booking.missed ? 'Booked stop not taken' : 'Booked'}: {hover.booking.reason} {clock(hover.booking.from, false)} – {clock(hover.booking.to, false)}</span>}{hover.band && <span className="mode-tip"><i style={{ background: modeColors[hover.band.mode] }}/>{modeNames[hover.band.mode]} {clock(hover.band.from, false)} – {clock(hover.band.to, false)} ({minutes(Math.round((hover.band.to - hover.band.from) / 1000))})</span>}{hover.section && <span className="model-tip">{hover.section.model}{(() => { const part = [...hover.section.parts].reverse().find(p => p.from <= hover.t) || hover.section.parts[0]; return part.lot ? ` · Lot ${part.lot}` : ''; })()} · {clock(hover.section.from, false)} – {log.live && hover.section.from === sections.at(-1)?.from ? 'now' : clock(hover.section.to, false)}</span>}{hover.totals.map(([key, label, total, shift]) => <span key={key}><i style={{ background: colors[key] }}/>{label}: {total} pcs{shift != null ? ` (shift ${shift})` : ''}</span>)}{hover.plan != null && <span><i className="legend-plan-line"/>{hover.future ? 'Plan by then' : 'Plan'}: {hover.plan} pcs</span>}{hover.gap && <em className="gap-text">Stopped {minutes(hover.gap.seconds)} ({clock(hover.gap.from, false)} – {clock(hover.gap.to, false)})</em>}{hover.slow && <em className="slow-text">This piece took {dur(hover.slow.seconds)}, cycle {cycleText(hover.slow.cycle)}</em>}{hover.hole === 'before' ? <em>Shift not started yet (started {clock(started, false)})</em> : hover.hole && <em>No data received</em>}</div>}
   </div>;
 }
 
@@ -343,7 +370,7 @@ export default function ProductionLog({ line }) {
             {!hour.noData && hourCycle > 0 && <p className={`hour-slow${hourSlow.length ? ' some' : ''}`}>{hourSlow.length ? `${hourSlow.length} of ${hour.counts[main] || 0} pieces took longer than the ${cycleText(hourCycle)} cycle time. The slowest took ${dur(Math.max(...hourSlow.map(s => s.seconds)))}.` : `Every piece was within the ${cycleText(hourCycle)} cycle time.`}</p>}
             {(hour.inProgress && hour.target || hour.piActual != null && hour.piActual !== (hour.counts.output ?? hour.piActual)) && <p className="hint">{hour.inProgress && hour.target ? `Target ${hour.target} for a full hour. ` : ''}{hour.piActual != null && hour.piActual !== (hour.counts.output ?? hour.piActual) ? `The Pi recorded ${hour.piActual} for this hour.` : ''}</p>}</>; })()}</div>
         <div className="hour-nav"><button className="btn secondary" aria-label="Previous hour" disabled={hourIndex <= 0} onClick={() => pickHour(hours[hourIndex - 1].from)}><ChevronLeft size={18}/></button><button className="btn secondary" aria-label="Next hour" disabled={hourIndex >= hours.length - 1} onClick={() => pickHour(hours[hourIndex + 1].from)}><ChevronRight size={18}/></button><button className="btn primary" onClick={backToShift}><ArrowLeft size={17}/>Back to whole shift</button></div></section>}
-      <section className="panel production-chart-panel" ref={chartRef}><header><h2>{hour ? 'Pieces in this hour' : 'Running total'}</h2><div className="production-legend">{shown.length > 1 && shown.map(key => <span key={key}><i style={{ background: colors[key] }}/>{log.counters[key].label}</span>)}{(log.hours?.some(h => (h.inProgress ? h.target : h.plan) > 0) || !hour && log.models?.length > 0) && <span><i className="legend-plan-line"/>{!hour && log.models?.length > 0 ? 'Plan (per model)' : 'Plan'}</span>}{hour && <span><i className="legend-slow"/>Slower than cycle</span>}<span><i className="legend-gap"/>Stopped</span><span><i className="legend-nodata"/>No data</span></div></header><Chart key={hour ? hour.from : 'shift'} log={log} shown={shown} focus={focus} range={hour && { from: hour.from, to: hour.to }}/></section>
+      <section className="panel production-chart-panel" ref={chartRef}><header><h2>{hour ? 'Pieces in this hour' : 'Production log'}</h2><div className="production-legend">{shown.length > 1 && shown.map(key => <span key={key}><i style={{ background: colors[key] }}/>{log.counters[key].label}</span>)}{(log.hours?.some(h => (h.inProgress ? h.target : h.plan) > 0) || !hour && log.models?.length > 0) && <span><i className="legend-plan-line"/>{!hour && log.models?.length > 0 ? 'Plan (per model)' : 'Plan'}</span>}{hour && <span><i className="legend-slow"/>Slower than cycle</span>}<span><i className="legend-gap"/>Stopped</span><span><i className="legend-nodata"/>No data</span></div></header><Chart key={hour ? hour.from : 'shift'} log={log} shown={shown} focus={focus} range={hour && { from: hour.from, to: hour.to }}/></section>
       <section className="panel production-table"><header><div><h2>Stops {hour ? 'in this hour' : ''} ({gaps.length})</h2><p className="hint">A stop is {minutes(stopLimit)} or more with no piece{log.shift.cycle ? ` (3 × the ${log.shift.cycle} min cycle time)` : ''}. Tap a stop to see it on the chart.</p></div><div className="production-sort" role="group" aria-label="Sort stops">{[['time', 'By time'], ['longest', 'Longest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${gapSort === v ? 'primary' : 'secondary'}`} onClick={() => setGapSort(v)}>{l}</button>)}</div></header>
         {gaps.length ? <div className="table-wrap"><table><thead><tr><th>From</th><th>To</th><th>Stopped</th>{keys.length > 1 && <th>Counter</th>}<th>Ended by</th></tr></thead><tbody>{gaps.map(g => { const from = hour ? Math.max(g.from, hour.from) : g.from, to = hour ? Math.min(g.to, hour.to) : g.to; return <tr key={g.counter + g.from} tabIndex={0} className={`clickable ${focus === g.counter + g.from ? 'focused' : ''}`} onClick={() => showStop(g)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showStop(g); } }}>
           <td>{clock(from)}{from > g.from && <small className="continues">continues from {clock(g.from, false)}</small>}</td><td>{clock(to)}{to < g.to && <small className="continues">continues to {clock(g.to, false)}</small>}</td><td><strong>{minutes(Math.round((to - from) / 1000))}</strong></td>{keys.length > 1 && <td>{log.counters[g.counter].label}</td>}<td>{to < g.to ? '—' : ends[g.until] || g.until}</td></tr>; })}</tbody></table></div> : <p className="hint">No stops {hour ? 'in this hour' : 'longer than the limit'}.</p>}</section>
