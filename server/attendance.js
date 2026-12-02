@@ -39,6 +39,7 @@ export function summarizeAttendance(employees, group, updatedAt) {
   const people = selected.map(e => ({ id: e.id, name: e.nickname || e.name, team: e.team || '', line: e.line, position: e.position || '', supervisor: isSupervisor(e),
     productionGroup: group.productionGroup || null,
     checksheetShift: e.checksheet_shift && ['active', 'grace', 'finished'].includes(e.checksheet_shift.state) ? { state: e.checksheet_shift.state, line: e.checksheet_shift.line, overtime: e.checksheet_shift.overtime, endAt: e.checksheet_shift.endAt, greyAt: e.checksheet_shift.greyAt } : null,
+    schedule: hhmm(e.effective_schedule?.start) && hhmm(e.effective_schedule?.end) ? { name: String(e.effective_schedule.name || '').slice(0, 80), start: e.effective_schedule.start, end: e.effective_schedule.end } : null,
     status: e.status, clockedInAt: e.session?.time_in || null,
     photoUrl: /^\/uploads\/[a-f0-9]+\.jpg$/.test(e.photo_url || '')
       ? `/api/attendance/photos/${encodeURIComponent(e.id)}?group=${encodeURIComponent(group.id)}`
@@ -47,6 +48,36 @@ export function summarizeAttendance(employees, group, updatedAt) {
   return { group: { id: group.id, label: group.label }, updatedAt, total: people.length,
     in: people.filter(e => e.status === 'IN').length, out: people.filter(e => e.status === 'OUT').length,
     employees: people };
+}
+
+const hhmm = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+// Planned rotation hours, the same as Smart Attendance's board: (start, end) per shift and OT; night ends the next day.
+// When the rotation has no OT plan yet, the team is expected for the widest of the two (OT or not).
+const rotationHours = { Day: { true: ['08:00', '20:00'], false: ['08:00', '16:15'], null: ['08:00', '20:00'] }, Night: { true: ['20:00', '08:00'], false: ['16:15', '00:30'], null: ['16:15', '08:00'] } };
+const EARLY = 30 * 60000, GRACE = 30 * 60000;
+// Is this person expected at work now? 'on' from 30 min before start to 30 min after end, 'off' otherwise,
+// 'unknown' when neither the Checksheet rotation nor Smart Attendance gives their hours.
+// Order: a confirmed Checksheet shift naming them, the division's Day/Night rotation for their team, then their Attendance schedule.
+export function dutyNow(person, rotation, now = Date.now()) {
+  if (['active', 'grace'].includes(person.checksheetShift?.state)) return { duty: 'on', hours: null };
+  let name, start, end;
+  if (rotation && [rotation.dayTeam, rotation.nightTeam].includes(person.team)) {
+    const shift = person.team === rotation.dayTeam ? 'Day' : 'Night', ot = rotation[shift === 'Day' ? 'dayOt' : 'nightOt'];
+    [start, end] = rotationHours[shift][ot === null || ot === undefined ? null : ot]; name = `${shift} shift`;
+  } else if (person.schedule) ({ name, start, end } = person.schedule);
+  else return { duty: 'unknown', hours: null };
+  const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  const on = [-1, 0, 1].some(offset => {
+    const day = new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+    const begin = Date.parse(`${day}T${start}:00+08:00`); let finish = Date.parse(`${day}T${end}:00+08:00`);
+    if (finish <= begin) finish += 86400000;
+    return begin - EARLY <= now && now < finish + GRACE;
+  });
+  return { duty: on ? 'on' : 'off', hours: `${name || "Hours"} ${start}–${end}` };
+}
+export function countAttendance(summary) {
+  const out = summary.employees.filter(e => e.status !== 'IN');
+  return Object.assign(summary, { absent: out.filter(e => e.duty !== 'off').length, offShift: out.filter(e => e.duty === 'off').length });
 }
 
 function safeExternalPhoto(value) {
@@ -103,7 +134,8 @@ export function createAttendanceBridge(config, fetcher = fetch) {
     const allowed = attendanceGroupsFor(config.groups, req.user, req.line);
     const wide = seesAllAttendance(req.user) && allowed.length > 1;
     const groups = [...(wide ? [{ id: 'all', label: 'All lines' }] : []), ...allowed.map(({ id, label }) => ({ id, label }))];
-    const requested = req.query.group || groups[0]?.id;
+    // Without a choice, show the group of the line picked in the sidebar; "All lines" only when no group covers it.
+    const requested = req.query.group || allowed.find(g => g.accountLines?.includes(req.line))?.id || groups[0]?.id;
     // "All lines" is a list view only; portraits are always fetched through the person's own group.
     const selected = requested === 'all' && wide && req.params?.employeeId === undefined ? allowed : allowed.filter(g => g.id === requested);
     const group = selected[0];
@@ -129,6 +161,9 @@ export function createAttendanceBridge(config, fetcher = fetch) {
         }
         return res.type('image/jpeg').send(Buffer.concat(chunks));
       }
+      const now = Date.now();
+      for (const person of summary.employees) Object.assign(person, dutyNow(person, config.rotation?.(person.productionGroup?.id) || null, now));
+      countAttendance(summary);
       config.decorate?.(summary, req);
       return res.json({ configured: true, groups, ...summary });
     } catch (error) {

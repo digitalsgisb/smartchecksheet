@@ -22,7 +22,7 @@ import { createMachineConnections } from './machineConnections.js';
 import { createLineRegistry } from './lineRegistry.js';
 import { createStaffDirectory } from './staffDirectory.js';
 import { createStaffLists } from './staffLists.js';
-import { createExecutiveWorkspace, executiveUser, attendanceProductionGroup, lineGroupMap } from './executive.js';
+import { createExecutiveWorkspace, executiveUser, attendanceProductionGroup, lineGroupMap, shiftRotation } from './executive.js';
 import { createPush } from './push.js';
 import { createModelSettings } from './models.js';
 import { createLineLists } from './lineLists.js';
@@ -303,7 +303,7 @@ let attendanceHandlers;
 function attendanceHandlersFor() {
   if (!attendanceHandlers) {
     const config = { ...attendanceConfig(), productionGroup: group => attendanceProductionGroup(group, lineGroupMap(db)) };
-    attendanceHandlers = { bridge: createAttendanceBridge({ ...config, decorate: (summary, request) => {
+    attendanceHandlers = { bridge: createAttendanceBridge({ ...config, rotation: groupId => shiftRotation(db, groupId), decorate: (summary, request) => {
       const now = new Date().toISOString();
       const assignments = db.prepare('SELECT employee_id,line,shift_name FROM shift_assignments WHERE start_at<=? AND end_at>?').all(now, now);
       for (const person of summary.employees) person.assignment = assignments.find(row => row.employee_id === String(person.id) && request.user.lines.includes(row.line)) || null;

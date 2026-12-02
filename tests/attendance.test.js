@@ -136,7 +136,9 @@ test('operators see only their working line; executives and developers can see a
   const operator = response(); await bridge({ user: { role: 'operator', lines: ['ABB2', 'ABB3'] }, line: 'ABB2', query: {} }, operator);
   assert.deepEqual(operator.body.groups.map(g => g.id), ['fc1']);
   const blocked = response(); await bridge({ user: { role: 'operator', lines: ['ABB2', 'ABB3'] }, line: 'ABB2', query: { group: 'all' } }, blocked); assert.equal(blocked.code, 403);
-  const exec = response(); await bridge({ user: { role: 'executive', lines: ['ABB2', 'ABB3'] }, line: 'ABB2', query: {} }, exec);
+  const opened = response(); await bridge({ user: { role: 'executive', lines: ['ABB2', 'ABB3'] }, line: 'ABB2', query: {} }, opened);
+  assert.equal(opened.body.group.id, 'fc1'); // opens on the sidebar line
+  const exec = response(); await bridge({ user: { role: 'executive', lines: ['ABB2', 'ABB3'] }, line: 'ABB2', query: { group: 'all' } }, exec);
   assert.deepEqual(exec.body.groups.map(g => g.id), ['all', 'fc1', 'fc3']);
   assert.deepEqual([exec.body.total, exec.body.in, exec.body.out], [4, 2, 2]);
   assert.equal(exec.body.employees.find(e => e.id === '30').attendanceGroup, 'FC Line 3');
