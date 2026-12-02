@@ -52,19 +52,19 @@ import { shiftGateMode, shiftSyncMode } from './shiftGate.js';
 import { createLagCheck } from './streamLag.js';
 
 const navigation = [
-  { id: 'checksheet', label: 'Smart Checksheet', icon: ClipboardCheck },
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'executive', label: 'Executive Workspace', icon: Users },
-  { id: 'attendance', label: 'Attendance', icon: Users },
+  { id: 'checksheet', label: 'Smart Checksheet', icon: ClipboardCheck },
   { id: 'live', label: 'Live Checksheet', icon: Radio },
-  { id: 'henkaten', label: '4M Board', icon: GitBranch },
-  { id: 'board', label: 'TV Board', icon: Monitor },
+  { id: 'production-log', label: 'Production Log', icon: TrendingUp },
   { id: 'oee', label: 'OEE', icon: Activity },
   { id: 'oee-wall', label: 'Overall Wall', icon: Gauge },
+  { id: 'executive', label: 'Executive Workspace', icon: Users },
+  { id: 'attendance', label: 'Attendance', icon: Users },
+  { id: 'henkaten', label: '4M Board', icon: GitBranch },
+  { id: 'board', label: 'TV Board', icon: Monitor },
   { id: 'work-orders', label: 'Work Orders', icon: Wrench },
   { id: 'reports', label: 'PDF Reports', icon: FileText },
   { id: 'history', label: 'Shift History', icon: Clock3 },
-  { id: 'production-log', label: 'Production Log', icon: TrendingUp },
   { id: 'henkaten-history', label: 'Henkaten History', icon: History }
 ];
 const categories = { man: { name: 'Man', icon: Users, subtitle: 'People & manpower' }, machine: { name: 'Machine', icon: Wrench, subtitle: 'Equipment & reliability' }, material: { name: 'Material', icon: Package, subtitle: 'Parts & incoming quality' }, method: { name: 'Method', icon: GitBranch, subtitle: 'Process & parameters' } };
@@ -156,7 +156,7 @@ function Dashboard({ state, user, go, open, writable }) {
     {sensor && <ProductionSummary line={state.line} shiftId={state.shift?.id} go={go}/>}
     <div className={`dashboard-columns${sensor ? ' sensor' : ''}`}>{!sensor && <section className="panel production-panel"><SectionHead title="Hourly output" text="Plan and actual output from the checksheet."><div className="chart-legend"><span><i/>Plan</span><span><i/>Actual</span></div></SectionHead><ProductionChart rows={state.hourly} live={state.shift?.status === 'active' ? state.live : null}/><div className="panel-footer"><span/><button className="text-btn" onClick={() => go('live')}>View full record<ArrowUpRight size={16}/></button></div></section>}<section className="panel shift-panel"><div className="panel-title"><h2>{state.shift?.shift ? `${state.shift.shift} shift` : 'No shift'}</h2>{state.shift?.status === 'active' && <Badge type="success" dot>Active</Badge>}</div><p className="shift-working"><Clock3 size={16}/>{state.shift?.workingTime || 'Start a shift to begin'}</p><div className="model-block"><span>CURRENT MODEL</span><strong>{state.setup?.model || 'Awaiting setup'}</strong><span>LOT <b>{state.setup?.lot || '—'}</b></span></div><Person name={state.shift?.supervisor || 'Not assigned'} title="Supervisor"/><Person name={state.shift?.leader || 'Not assigned'} title="Line leader"/><button className="btn secondary full" onClick={() => go('checksheet')}>Shift workspace<ArrowRight size={16}/></button></section></div>
     <SectionHead title="Pages"/>
-    <div className="workspace-grid">{navigation.slice(1).map(({ id, label, icon: Icon }, index) => <button className="workspace-card" key={id} onClick={() => go(id)}><span className={`workspace-icon tone-${index}`}><Icon size={25}/></span><ArrowUpRight className="workspace-arrow" size={19}/><h3>{label}</h3><p>{{ overview: 'View output, shifts and open issues.', checksheet: 'Manage setup, checks and production entries.', live: 'View this line’s saved production record.', henkaten: 'Track changes across the four Ms.', board: 'Show the 4M board, live checksheet and OEE on the line TV.', oee: 'Live OEE, machine times and recent shifts.', 'work-orders': 'Issue and track maintenance jobs in Sugihara CMMS.', reports: 'Generate, preview and download shift records.', history: 'Everything sent to and reported by the line, by date.', 'production-log': 'When each piece came out, hour by hour.', 'henkaten-history': 'Every 4M entry. Correct or void a wrong one.' }[id]}</p></button>)}</div>
+    <div className="workspace-grid">{navigation.filter(n => n.id !== 'overview').map(({ id, label, icon: Icon }, index) => <button className="workspace-card" key={id} onClick={() => go(id)}><span className={`workspace-icon tone-${index}`}><Icon size={25}/></span><ArrowUpRight className="workspace-arrow" size={19}/><h3>{label}</h3><p>{{ overview: 'View output, shifts and open issues.', checksheet: 'Manage setup, checks and production entries.', live: 'View this line’s saved production record.', henkaten: 'Track changes across the four Ms.', board: 'Show the 4M board, live checksheet and OEE on the line TV.', oee: 'Live OEE, machine times and recent shifts.', 'work-orders': 'Issue and track maintenance jobs in Sugihara CMMS.', reports: 'Generate, preview and download shift records.', history: 'Everything sent to and reported by the line, by date.', 'production-log': 'When each piece came out, hour by hour.', 'henkaten-history': 'Every 4M entry. Correct or void a wrong one.' }[id]}</p></button>)}</div>
     <section className="oee-note"><Activity size={23}/><div><strong>OEE dashboard</strong><p>Live OEE, machine times and recent shifts for this line.</p></div><button className="btn secondary" onClick={() => go('oee')}>Open OEE<ArrowUpRight size={16}/></button>{state.oeeUrl && <a className="btn secondary" href={state.oeeUrl} target="_blank" rel="noreferrer">Grafana<ArrowUpRight size={16}/></a>}</section>
   </>;
 }
