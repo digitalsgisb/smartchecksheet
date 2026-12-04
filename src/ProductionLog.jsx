@@ -124,7 +124,9 @@ export function Chart({ log, shown, focus, range, height }) {
   const sx = t => m.l + (t - x0) / Math.max(1, x1 - x0) * iw, sy = v => m.t + ih - (v - yMin) / Math.max(1, yMax - yMin) * ih;
   const yTicks = Array.from({ length: Math.floor((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
   // Time labels every 15 s … 2 h, whichever gives at most about 8 (Malaysia has no DST, so whole steps from the epoch land on round times).
-  const every = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].map(n => n * 60000).find(n => (x1 - x0) / n <= 8) || 7200000, xTicks = []; for (let t = Math.ceil(x0 / every) * every; t <= x1; t += every) xTicks.push(t);
+  // Zoomed in, as many as fit the width (about 60 px per hh:mm label, 84 px with seconds), so a short window shows every minute.
+  const fits = n => view ? Math.max(8, Math.floor(iw / (n < 60000 ? 84 : 60))) : 8;
+  const every = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].map(n => n * 60000).find(n => (x1 - x0) / n <= fits(n)) || 7200000, xTicks = []; for (let t = Math.ceil(x0 / every) * every; t <= x1; t += every) xTicks.push(t);
   const edges = xTicks.length < 2, seconds = every < 60000;
   // "No data" only up to now; after now is the future, not missing data. An ended shift shows its missing end as no data.
   const holeEnd = Math.min(x1, log.live && !range ? dataEnd : x1), running = log.live && Date.now() - holeEnd < 15000;
