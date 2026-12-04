@@ -32,6 +32,8 @@ test('each account line owns its checksheet, timers, 4M, streams and PDFs across
     return { status: response.status, data: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
   }
   const admin = (await call('/auth/login', '', '', { username: 'developer', password: 'Multiline-test-12345' })).cookie;
+  // Rest follows the real clock; with no rests the timer steps below pass at any time of day.
+  assert.equal((await fetch(`${base}/rest-times`, { method: 'PUT', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, table: { day: [], night: [], dayOt: [], nightOt: [], friday: null } }) })).status, 200);
   const accounts = new Map();
   for (const [index, line] of lines.entries()) {
     assert.equal((await call('/users', admin, '', { username: `line${index}`, name: line, role: 'operator', lines: [line], password: 'Line-test-password-12345' })).status, 201);
