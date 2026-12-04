@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Check, CopyPlus, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
 import { api } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import { cleanRestTable, maxRests, restMinutes } from '../shared/restSchedule.js';
@@ -8,7 +8,7 @@ import './rest-times.css';
 
 // Settings → Rest times (executive, management, developer). Each shift is drawn as a bar from its start to its end with the
 // rests on it in rest yellow, so a typo (16:15 instead of 12:15) shows at once. Saving applies straight away, also to the
-// running shift; a rest already under way keeps its end.
+// running shift; a rest already under way keeps its end. Friday can have its own times (e.g. a longer rest for Friday prayers).
 const when = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' });
 const minutesOf = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
 const span = { day: ['08:00', 495], night: ['16:15', 495], dayOt: ['08:00', 720], nightOt: ['20:00', 720] };
@@ -27,7 +27,7 @@ function ShiftTrack({ kind, rows }) {
 }
 
 export default function RestTimes({ line }) {
-  const [data, setData] = useState(null), [draft, setDraft] = useState(null), [also, setAlso] = useState([]);
+  const [data, setData] = useState(null), [draft, setDraft] = useState(null), [also, setAlso] = useState([]), [day, setDay] = useState('normal');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
   async function load() { try { const next = await api('/rest-times'); setData(next); const own = next.lines.find(l => l.line === line); setDraft(own ? structuredClone(own.table) : null); setAlso([]); } catch (e) { setError(e.message); } }
   useEffect(() => { setData(null); setError(''); setSaved(''); load(); }, [line]);
@@ -36,7 +36,9 @@ export default function RestTimes({ line }) {
   const own = data.lines.find(l => l.line === line);
   if (!own || !draft) return <div className="page-content"><p className="hint">{line} is not one of your lines.</p></div>;
   const others = data.lines.map(l => l.line).filter(l => l !== line);
-  const edit = (kind, change) => { setSaved(''); setError(''); setDraft(d => ({ ...d, [kind]: change(d[kind]) })); };
+  const friday = day === 'friday', table = friday ? draft.friday : draft;
+  const edit = (kind, change) => { setSaved(''); setError(''); setDraft(d => friday ? { ...d, friday: { ...d.friday, [kind]: change(d.friday[kind]) } } : { ...d, [kind]: change(d[kind]) }); };
+  const setFriday = value => { setSaved(''); setError(''); setDraft(d => ({ ...d, friday: value })); };
   let problem = ''; try { cleanRestTable(draft); } catch (e) { problem = e.message; }
   const changed = JSON.stringify(draft) !== JSON.stringify(own.table);
   async function save(event) {
@@ -48,10 +50,13 @@ export default function RestTimes({ line }) {
   return <form className="rest-times" onSubmit={save}>
     <div className="page-intro"><div><h1>Rest times · {line}</h1><p>Rest starts and ends by itself at these times. Output keeps counting; the plan and operating time stop.</p></div></div>
     <p className="rest-times-source">{own.custom ? <><Check size={15}/>Saved by {own.updatedBy} · {when(own.updatedAt)}</> : 'Standard times for this line'}</p>
-    <div className="rest-kinds">{data.kinds.map(({ key, label, hours }) => {
-      const rows = draft[key];
+    <div className="rest-day" role="group" aria-label="Which days">{[['normal', 'Sat – Thu'], ['friday', 'Friday']].map(([v, l]) => <button key={v} type="button" className={`btn ${day === v ? 'primary' : 'secondary'}`} aria-pressed={day === v} onClick={() => setDay(v)}>{l}{v === 'friday' && <small>{draft.friday ? 'Own times' : 'Same as other days'}</small>}</button>)}</div>
+    {friday && !draft.friday && <div className="panel rest-friday-off"><p>Friday uses the same rest times as the other days.</p><button type="button" className="btn primary" onClick={() => setFriday(structuredClone(Object.fromEntries(data.kinds.map(k => [k.key, draft[k.key]]))))}><CopyPlus size={18}/>Set Friday rest times</button></div>}
+    {friday && draft.friday && <p className="rest-friday-note">Used on Friday shifts (a night shift counts as Friday when it starts on Friday). <button type="button" className="text-btn" onClick={() => setFriday(null)}><Undo2 size={16}/>Same as other days</button></p>}
+    {table && <div className="rest-kinds">{data.kinds.map(({ key, label: name, hours }) => {
+      const rows = table[key], label = friday ? `Friday ${name}` : name;
       return <section key={key} className="panel rest-kind" aria-labelledby={`rest-${key}`}>
-        <header><h2 id={`rest-${key}`}>{label}</h2><span>{hours}</span></header>
+        <header><h2 id={`rest-${key}`}>{name}</h2><span>{hours}</span></header>
         <ShiftTrack kind={key} rows={rows}/>
         <ul>{rows.map(([from, to], i) => <li key={i}>
           <TimeField label={`${label} rest ${i + 1} start`} value={from} from={span[key][0]} to={lastHour(key)} onChange={next => edit(key, r => r.map((row, j) => j === i ? [next, row[1]] : row))}/>
@@ -63,7 +68,7 @@ export default function RestTimes({ line }) {
         {!rows.length && <p className="hint">No rest in this shift.</p>}
         {rows.length < maxRests && <button type="button" className="text-btn rest-add" onClick={() => edit(key, r => [...r, r.length ? [r.at(-1)[1], r.at(-1)[1]] : [span[key][0], span[key][0]]])}><Plus size={16}/>Add rest</button>}
       </section>;
-    })}</div>
+    })}</div>}
     {others.length > 0 && <fieldset className="rest-also"><legend>Also use these times on</legend>{others.map(other => <label key={other}><input type="checkbox" checked={also.includes(other)} onChange={e => setAlso(a => e.target.checked ? [...a, other] : a.filter(x => x !== other))}/>{other}</label>)}<button type="button" className="text-btn" onClick={() => setAlso(also.length === others.length ? [] : others)}>{also.length === others.length ? 'None' : 'All lines'}</button></fieldset>}
     {(problem || error) && <div className="form-error" role="alert">{problem || error}</div>}
     {saved && <p className="list-success" role="status"><Check size={16}/>{saved}</p>}

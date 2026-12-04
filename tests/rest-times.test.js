@@ -119,3 +119,14 @@ test('rest times are saved per line, logged in Shift History, and a rest under w
   const bad = res(); rest.routes.save({ user: { role: 'executive', lines: ['ABB2'] }, body: { lines: ['ABB2'], table: { ...table, day: [['16:00', '16:30']] } } }, bad); assert.equal(bad.code, 400);
   const list = res(); rest.routes.list({ user: { role: 'executive', lines: ['ABB2'] } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.custom, l.updatedBy]), [['ABB2', true, 'Exec']]);
 });
+
+test('Friday can have its own rest times; other days and an unset Friday use the normal table', () => {
+  const table = cleanRestTable({ ...defaultRests('ABB2'), friday: { ...defaultRests('ABB2'), day: [['12:15', '14:15']], friday: undefined } });
+  const at = (date, shift, overtime = false, t = table) => restWindows(shiftOf(date, shift, overtime), t).map(w => [w.from, w.to]);
+  assert.deepEqual(at('2026-12-04', 'Day'), [[my('12:15:00', '2026-12-04'), my('14:15:00', '2026-12-04')]], '4 Dec 2026 is a Friday');
+  assert.deepEqual(at('2026-12-04', 'Night'), [[my('19:00:00', '2026-12-04'), my('19:45:00', '2026-12-04')]], 'Friday night keeps the Friday table\'s night rest');
+  assert.deepEqual(at('2026-12-03', 'Day'), [[my('11:30:00', '2026-12-03'), my('12:15:00', '2026-12-03')]], 'Thursday uses the normal times');
+  assert.deepEqual(at('2026-12-04', 'Day', false, defaultRests('ABB2')), [[my('11:30:00', '2026-12-04'), my('12:15:00', '2026-12-04')]], 'no Friday table: normal times');
+  assert.equal(cleanRestTable(defaultRests('ABB2')).friday, null);
+  assert.throws(() => cleanRestTable({ ...defaultRests('ABB2'), friday: { ...defaultRests('ABB2'), day: [['16:00', '16:30']] } }), /^Error: Friday Day: rest 16:00 – 16:30 is outside/);
+});

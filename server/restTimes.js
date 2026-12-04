@@ -15,7 +15,8 @@ export function createRestTimes({ db, lines, history = null, onChange = () => {}
     if (!held || held.shiftId !== shift?.id || !(held.window.to > t)) { frozen.delete(line); return windows; }
     return [...windows.filter(w => w.to <= held.window.from || w.from >= held.window.to), held.window].sort((a, b) => a.from - b.from);
   }
-  const describe = t => restKinds.map(k => `${k.label}: ${t[k.key].length ? t[k.key].map(restLabel).join(', ') : 'none'}`).join(' · ');
+  const kinds = (t, prefix = '') => restKinds.map(k => `${prefix}${k.label}: ${t[k.key].length ? t[k.key].map(restLabel).join(', ') : 'none'}`).join(' · ');
+  const describe = t => `${kinds(t)} · ${t.friday ? kinds(t.friday, 'Friday ') : 'Friday: same as other days'}`;
   function save(targets, input, actor) {
     const clean = cleanRestTable(input), at = new Date(now()).toISOString();
     for (const line of targets) {

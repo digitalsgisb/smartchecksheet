@@ -24,3 +24,7 @@
 .rest-times .form-error{margin-top:16px}
 @media(max-width:600px){.rest-kind{padding:16px}.rest-kind li{gap:6px}.rest-kind li label{flex:1;min-width:0}.rest-kind li input{width:100%;min-width:0;font-size:16px;padding:6px}.rest-kind li em{flex:none;font-size:12px}.rest-actions .btn{flex:1}}
 .rest-kind li .time-field{min-height:48px;font-size:19px;padding:0 12px}@media(max-width:600px){.rest-kind li .time-field{flex:1;min-width:0;justify-content:center;font-size:17px;padding:0 8px}.rest-kind li .time-field svg{display:none}}
+/* Sat–Thu / Friday switch: Friday may have its own table. */
+.rest-day{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}.rest-day .btn{min-height:56px;min-width:150px;flex-direction:column;gap:2px;font-size:17px}.rest-day small{font-size:12px;font-weight:500;opacity:.8}
+.rest-friday-off{padding:22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}.rest-friday-off p{margin:0;font-size:17px}
+.rest-friday-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:-4px 0 16px;color:var(--text-2)}.rest-friday-note .text-btn{display:inline-flex;align-items:center;gap:6px}

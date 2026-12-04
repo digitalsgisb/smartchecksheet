@@ -12,7 +12,9 @@ export const maxRests = 3;
 const base = { day: [['11:30', '12:15']], night: [['19:00', '19:45']], dayOt: [['12:00', '12:45'], ['16:15', '16:30']], nightOt: [['00:00', '00:30'], ['04:00', '04:30']] };
 // Sendayan Line 1 eats later on a normal day shift; every other line (Port Klang and SDY2) uses the base table.
 const lineDefaults = { SDY1: { day: [['12:00', '12:45']] } };
-export const defaultRests = line => structuredClone({ ...base, ...(lineDefaults[line] || {}) });
+// friday: null = Friday follows the normal times; or a second table (same four kinds) used on a shift that starts on a Friday.
+export const defaultRests = line => structuredClone({ ...base, ...(lineDefaults[line] || {}), friday: null });
+export const isFriday = date => new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
 export const restKind = (shift, overtime) => restKinds.find(k => k.shift === shift && k.overtime === (overtime === true))?.key || null;
 
 const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -25,9 +27,15 @@ export const restMinutes = ([from, to]) => (minutesOf(to) - minutesOf(from) + 14
 
 // Checks and normalises an edited table; throws a plain message for the editor.
 export function cleanRestTable(table) {
-  if (!table || typeof table !== 'object' || Array.isArray(table)) throw new Error('Rest times are missing.');
+  const out = cleanKinds(table, '');
+  out.friday = table.friday == null ? null : cleanKinds(table.friday, 'Friday ');
+  return out;
+}
+function cleanKinds(table, prefix) {
+  if (!table || typeof table !== 'object' || Array.isArray(table)) throw new Error(`${prefix}Rest times are missing.`);
   const out = {};
-  for (const { key, label } of restKinds) {
+  for (const { key, label: name } of restKinds) {
+    const label = prefix + name;
     const rows = table[key] ?? [];
     if (!Array.isArray(rows) || rows.length > maxRests) throw new Error(`${label}: up to ${maxRests} rests.`);
     out[key] = rows.map(row => { if (!Array.isArray(row) || row.length !== 2 || !row.every(t => hhmm.test(String(t)))) throw new Error(`${label}: use times like 11:30.`); return [String(row[0]), String(row[1])]; })
@@ -44,8 +52,10 @@ export function cleanRestTable(table) {
 }
 
 // The rest windows of one shift as epoch ms, Malaysia time. shift: { date, shift, overtime, startAt, endAt }.
+// A shift dated Friday (a night shift is dated by the day it starts) uses the Friday table when there is one.
 export function restWindows(shift, table) {
   const kind = restKind(shift?.shift, shift?.overtime), start = Date.parse(shift?.startAt), end = Date.parse(shift?.endAt);
+  if (table?.friday && isFriday(shift?.date)) table = table.friday;
   if (!kind || !table?.[kind] || !Number.isFinite(start) || !Number.isFinite(end)) return [];
   const startMinute = shiftSpan[kind][0], day = Date.parse(`${shift.date}T00:00:00+08:00`);
   if (!Number.isFinite(day)) return [];
