@@ -14,6 +14,7 @@ import { attendanceConfig, createAttendanceBridge } from './attendance.js';
 import { updatePage } from './updatePage.js';
 import { createManualWorkspace } from './manualWorkspace.js';
 import { createRestTimes } from './restTimes.js';
+import { createModelChangeTimes } from './modelChangeTimes.js';
 import { createPlannedStops } from './plannedStops.js';
 import { createCmmsBridge } from './cmms.js';
 import { createManpowerBridge, fetchManpower } from './manpower.js';
@@ -99,16 +100,18 @@ const namesFor = line => staffLists?.people(line) || lineLists.people(line);
 const modelSettings = createModelSettings({ db, lines: configuredAccountLines, stored: lineLists.models });
 // Fixed rest times per line (Settings → Rest times); an edit reaches the running shift at once.
 const restTimes = createRestTimes({ db, lines: configuredAccountLines, history, currentShift: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.snapshot().shift || null, onChange: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.restsChanged() });
+// Model change time per line (Settings → Rest times); the next Model Change timer on the line uses it.
+const modelChangeTimes = createModelChangeTimes({ db, lines: configuredAccountLines, history, currentShift: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.snapshot().shift || null, onChange: line => broadcast(line) });
 // Planned stops booked in advance for the running shift; each line's workspace keeps the plan flat through them.
 const plannedStops = createPlannedStops({ db, history, workspaceFor: line => workspaceFor(line), canBook: user => canWrite(user) || user?.role === 'executive', onChange: line => (liveWorkspaces.get(line) || manualWorkspaces.get(line))?.bookingsChanged?.() });
 const bookingsFor = line => shift => plannedStops.list(line, shift?.id);
 function workspaceFor(line) {
   if (machines.has(line)) {
-    if (!liveWorkspaces.has(line)) liveWorkspaces.set(line, createLiveWorkspace({ db, config: machines.get(line), onChange: changed => broadcast(changed), modelsFromSheet: () => modelSettings.hasSource(line), piSettings: () => registry.piSettings(line), savedPeople: () => namesFor(line)?.data || null, history, henkaten, production, restWindows: shift => restTimes.restWindowsFor(line, shift), bookings: bookingsFor(line) }));
+    if (!liveWorkspaces.has(line)) liveWorkspaces.set(line, createLiveWorkspace({ db, config: machines.get(line), onChange: changed => broadcast(changed), modelsFromSheet: () => modelSettings.hasSource(line), piSettings: () => registry.piSettings(line), savedPeople: () => namesFor(line)?.data || null, history, henkaten, production, restWindows: shift => restTimes.restWindowsFor(line, shift), bookings: bookingsFor(line), modelChangeTime: () => modelChangeTimes.minutesFor(line) }));
     return liveWorkspaces.get(line);
   }
   if (mode === 'demo' && line === 'ABB2') return null;
-  if (!manualWorkspaces.has(line)) manualWorkspaces.set(line, createManualWorkspace({ db, line, onChange: changed => broadcast(changed), history, henkaten, restWindows: shift => restTimes.restWindowsFor(line, shift), bookings: bookingsFor(line) }));
+  if (!manualWorkspaces.has(line)) manualWorkspaces.set(line, createManualWorkspace({ db, line, onChange: changed => broadcast(changed), history, henkaten, restWindows: shift => restTimes.restWindowsFor(line, shift), bookings: bookingsFor(line), modelChangeTime: () => modelChangeTimes.minutesFor(line) }));
   return manualWorkspaces.get(line);
 }
 // A Pi was connected, changed or disconnected in the app: swap the line's workspace without restarting the server.
@@ -384,6 +387,8 @@ app.get('/api/planned-stops', authenticate, lineAccess, plannedStops.routes.list
 app.post('/api/planned-stops', authenticate, lineAccess, plannedStops.routes.add);
 app.delete('/api/planned-stops/:id', authenticate, lineAccess, plannedStops.routes.cancel);
 app.put('/api/rest-times', authenticate, restTimes.routes.save);
+app.get('/api/model-change-times', authenticate, modelChangeTimes.routes.list);
+app.put('/api/model-change-times', authenticate, modelChangeTimes.routes.save);
 // Production log (executives and managers): piece times per counter, gaps, CSV. Manual lines have no sensor.
 // Hourly view records: the running shift from the line's state, a finished shift from its newest saved report.
 function productionRecords(line, shiftId) {

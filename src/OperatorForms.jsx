@@ -32,7 +32,7 @@ export function DowntimeFields({ form, set, state, method, setMethod, seconds, b
   const manual = status === 'idle' && method === 'manual';
   const setDuration = useCallback(value => set('duration', value), [set]);
   // Model Change is Schedule code Y1: the reason "Y1 - Model Change" puts the Pi tracker into MODEL CHANGE mode, and its standard time starts the countdown.
-  const picked = findCode(form.category, form.reason), changeMinutes = modelChangeMinutes(state.line), stdOf = item => item?.code === 'Y1' ? changeMinutes : item?.stdMinutes || 0, changing = isModelChange(form.category, form.reason);
+  const picked = findCode(form.category, form.reason), changeMinutes = state.modelChangeMinutes || modelChangeMinutes(state.line), stdOf = item => item?.code === 'Y1' ? changeMinutes : item?.stdMinutes || 0, changing = isModelChange(form.category, form.reason);
   const setTime = minutes => set(manual ? 'duration' : 'targetMinutes', minutes);
   function chooseCode(item) { set('category', item.category); set('reason', codeReason(item.code, item.description)); if (stdOf(item)) setTime(stdOf(item)); else if (picked?.stdMinutes) setTime(manual ? 1 : 0); }
   function chooseCategory(key) {

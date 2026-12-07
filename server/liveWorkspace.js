@@ -8,12 +8,12 @@ import { applyHenkatenEdit } from './henkatenLog.js';
 import { restAt, restScheduleId } from '../shared/restSchedule.js';
 import { trackBookingGap, bookingCut, overlapMs } from '../shared/plannedStops.js';
 import { plannedModes } from './productionLog.js';
-import { withModelChangeTarget } from '../shared/downtimeCodes.js';
+import { withModelChangeTarget, modelChangeMinutes } from '../shared/downtimeCodes.js';
 
 // Each machine owns its MQTT client, telemetry clock, records and command queue.
 // modelsFromSheet: true when this line has a Models Apps Script link; setup then takes the model list fetched by the route.
 // piSettings: settings saved in the app for this line's Pi (Google Sheets link), re-sent retained on every broker connect.
-export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null, restWindows = null, bookings = () => [] }) {
+export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConnect = mqtt.connect, modelsFromSheet = () => false, piSettings = () => null, savedPeople = () => null, history = null, henkaten = null, production = null, restWindows = null, bookings = () => [], modelChangeTime = null }) {
   const { line } = config;
   // Shift History: what the server saw happen to the shift, in plain words.
   const note = (title, detail = '', actor = '', shiftId = state.shift?.id) => { try { history?.log(line, { shiftId, title, detail, actor }); } catch (error) { console.error('Shift history:', error.message); } };
@@ -51,6 +51,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   // Fixed rest times: the running shift's windows go to the Pi on checksheet/rest_schedule and the Pi rests by its own clock.
   // Setting a schedule twice is harmless, so unlike commands it is re-sent whenever the Pi reports a different one (at most every 20 s).
   let restSentAt = 0, restSentId = null;
+  const changeMinutes = () => modelChangeTime ? modelChangeTime() : modelChangeMinutes(line);
   const currentRests = () => restWindows && state.shift?.status === 'active' ? restWindows(state.shift) : [];
   // Planned stops booked in advance: the Pi does not know them, so the server keeps the plan flat through them. Booked time
   // the line spent outside a planned state (state.bookingGaps) comes off the Pi's plan for that part of the hour.
@@ -74,7 +75,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   }
   function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(line, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
-    return { ...state, line, mode, rests: currentRests(), bookings: currentBookings(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
+    return { ...state, line, mode, rests: currentRests(), bookings: currentBookings(), modelChangeMinutes: changeMinutes(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(line),
       oeeHistory: db.prepare('SELECT shift_id AS shiftId, updated_at AS updatedAt, model, oee, availability, performance, quality, total_product_count AS output, total_reject AS rejects FROM shift_oee WHERE line=? ORDER BY updated_at DESC LIMIT 6').all(line),
       commands: db.prepare('SELECT id,kind,status,created_at AS createdAt FROM commands WHERE line=? ORDER BY created_at DESC LIMIT 8').all(line) };
@@ -173,7 +174,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
       if (p.revision !== state.timer.revision) throw new Error('The timer changed on another device. Refresh and try again.');
       if (['stop', 'cancel'].includes(p.action)) return p;
       if (!['Machine', 'Quality', 'Production', 'Schedule', 'Planned Stop'].includes(p.category)) throw new Error('Choose a downtime category.');
-      return withModelChangeTarget(line, { ...p, reason: requireText(p.reason, 'Reason'), actionTaken: p.action === 'log' ? requireText(p.actionTaken, 'Action taken') : String(p.actionTaken || '').slice(0, 500), targetMinutes: finiteNumber(p.targetMinutes ?? 0, 'Timer target', 0, 1440), duration: finiteNumber(p.duration ?? 0, 'Duration', 0, 1440), remarks: String(p.remarks || '').slice(0, 500) });
+      return withModelChangeTarget(line, { ...p, reason: requireText(p.reason, 'Reason'), actionTaken: p.action === 'log' ? requireText(p.actionTaken, 'Action taken') : String(p.actionTaken || '').slice(0, 500), targetMinutes: finiteNumber(p.targetMinutes ?? 0, 'Timer target', 0, 1440), duration: finiteNumber(p.duration ?? 0, 'Duration', 0, 1440), remarks: String(p.remarks || '').slice(0, 500) }, changeMinutes());
     }
     if (kind === 'henkaten') { if (!['man', 'machine', 'material', 'method'].includes(p.category) || !['OK', 'NG'].includes(p.status)) throw new Error('Invalid Henkaten category or status.'); return { category: p.category, status: p.status, issue: p.status === 'NG' ? requireText(p.issue, 'Issue') : '', action: requireText(p.action, p.status === 'OK' ? 'Resolution action' : 'Action / next step') }; }
     if (kind === 'verify' && p.hour !== undefined) { const hour = requireText(p.hour, 'Hour', 20); if (state.verification.some(v => v.hour === hour && v.shiftId === state.shift?.id)) throw new Error(`Hour ${hour} is already signed.`); return { status: 'verified', hour, remarks: '' }; }

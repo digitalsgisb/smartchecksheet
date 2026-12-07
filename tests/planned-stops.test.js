@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { openStore } from '../server/store.js';
+import { createModelChangeTimes } from '../server/modelChangeTimes.js';
 import { createManualWorkspace } from '../server/manualWorkspace.js';
 import { createLiveWorkspace } from '../server/liveWorkspace.js';
 import { createPlannedStops } from '../server/plannedStops.js';
@@ -120,4 +121,25 @@ test('Model Change counts down 15 min on Sendayan and 30 min at Port Klang, what
   const sent = broker.sent.find(([topic]) => topic === 'nodered/downtime_session');
   assert.equal(JSON.parse(sent[1]).data.presetTime, 30);
   abb.action('timer', { action: 'cancel', revision: abb.snapshot().timer.revision }, 'Leader');
+});
+
+test('Model change time can be set per line: the next Model Change counts down from it, a running one keeps its time', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: my('09:00:00') });
+  const db = openStore(':memory:'), times = createModelChangeTimes({ db, lines: () => ['SDY1', 'ABB7'] });
+  assert.equal(times.minutesFor('SDY1'), 15, 'standard until saved'); assert.equal(times.minutesFor('ABB7'), 30);
+  assert.throws(() => times.save(['SDY1'], 0, 'Exec'), /1 to 240/); assert.throws(() => times.save(['SDY1'], 12.5, 'Exec'), /1 to 240/);
+  const line = createManualWorkspace({ db, line: 'SDY1', modelChangeTime: () => times.minutesFor('SDY1') });
+  line.action('shift', { date: '2026-12-02', shift: 'Day', overtime: false, ...crew }, 'Leader');
+  line.action('setup', { model: 'D27A', lot: 'L1', plan: 60, cycle: 1 }, 'Leader');
+  times.save(['SDY1'], 20, 'Exec');
+  assert.equal(line.snapshot().modelChangeMinutes, 20, 'the tablet form shows the line time');
+  line.action('timer', { action: 'start', revision: line.snapshot().timer.revision, category: 'Schedule', reason: 'Y1 - Model Change', targetMinutes: 0 }, 'Leader');
+  assert.equal(line.snapshot().timer.targetMinutes, 20);
+  times.save(['SDY1'], 45, 'Exec');
+  assert.equal(line.snapshot().timer.targetMinutes, 20, 'the running model change keeps its time');
+  assert.equal(times.minutesFor('ABB7'), 30, 'other lines keep their own time');
+  const list = { json: body => list.body = body, status() { return list; } };
+  times.routes.list({ user: { role: 'operator' } }, list); assert.match(list.body.error, /executives/);
+  times.routes.list({ user: { role: 'management' } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.minutes, l.custom]), [['SDY1', 45, true], ['ABB7', 30, false]]);
+  times.routes.save({ user: { role: 'executive', name: 'E', lines: ['SDY1'] }, body: { lines: ['ABB7'], minutes: 10 } }, list); assert.match(list.body.error, /own lines/);
 });

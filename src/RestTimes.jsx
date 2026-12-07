@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Check, CopyPlus, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
+import { Check, CopyPlus, Minus, Plus, RefreshCw, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
 import { api } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import { cleanRestTable, maxRests, restMinutes } from '../shared/restSchedule.js';
+import { cleanModelChangeMinutes } from '../shared/downtimeCodes.js';
 import { TimeField } from './TimeWheel.jsx';
 import './rest-times.css';
 
@@ -47,7 +48,7 @@ export default function RestTimes({ line }) {
     try { const targets = [line, ...also]; await api('/rest-times', { lines: targets, table: draft }, 'PUT'); setSaved(targets.length > 1 ? `Saved for ${targets.join(', ')}.` : 'Saved. The line follows the new times now.'); await load(); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  return <form className="rest-times" onSubmit={save}>
+  return <><form className="rest-times" onSubmit={save}>
     <div className="page-intro"><div><h1>Rest times · {line}</h1><p>Rest starts and ends by itself at these times. Output keeps counting; the plan and operating time stop.</p></div></div>
     <p className="rest-times-source">{own.custom ? <><Check size={15}/>Saved by {own.updatedBy} · {when(own.updatedAt)}</> : 'Standard times for this line'}</p>
     <div className="rest-day" role="group" aria-label="Which days">{[['normal', 'Sat – Thu'], ['friday', 'Friday']].map(([v, l]) => <button key={v} type="button" className={`btn ${day === v ? 'primary' : 'secondary'}`} aria-pressed={day === v} onClick={() => setDay(v)}>{l}{v === 'friday' && <small>{draft.friday ? 'Own times' : 'Same as other days'}</small>}</button>)}</div>
@@ -75,6 +76,46 @@ export default function RestTimes({ line }) {
     <div className="rest-actions">
       <button type="submit" className="btn primary" disabled={busy || !!problem || !changed && !also.length}><Save size={18}/>{busy ? 'Saving…' : 'Save rest times'}</button>
       <button type="button" className="btn secondary" disabled={busy || JSON.stringify(draft) === JSON.stringify(own.defaults)} onClick={() => { setSaved(''); setDraft(structuredClone(own.defaults)); }}><RotateCcw size={18}/>Standard times</button>
+    </div>
+  </form><ModelChangeTime line={line}/></>;
+}
+
+// Model change time per line: the Model Change timer counts down from it and ends by itself. Applies to the next
+// Model Change started on the line; one already running keeps its time.
+function ModelChangeTime({ line }) {
+  const [data, setData] = useState(null), [minutes, setMinutes] = useState(''), [also, setAlso] = useState([]);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
+  async function load() { try { const next = await api('/model-change-times'); setData(next); setMinutes(next.lines.find(l => l.line === line)?.minutes ?? ''); setAlso([]); } catch (e) { setError(e.message); } }
+  useEffect(() => { setData(null); setError(''); setSaved(''); load(); }, [line]);
+  const own = data?.lines.find(l => l.line === line);
+  if (!own) return error ? <div className="form-error">{error}</div> : null;
+  const others = data.lines.map(l => l.line).filter(l => l !== line);
+  let problem = ''; try { cleanModelChangeMinutes(minutes); } catch (e) { problem = e.message; }
+  const set = value => { setSaved(''); setError(''); setMinutes(value); };
+  const step = by => set(Math.min(240, Math.max(1, (Number(minutes) || 0) + by)));
+  async function save(event) {
+    event.preventDefault(); if (busy || problem) return;
+    setBusy(true); setError('');
+    try { const targets = [line, ...also]; await api('/model-change-times', { lines: targets, minutes: Number(minutes) }, 'PUT'); setSaved(targets.length > 1 ? `Saved for ${targets.join(', ')}.` : 'Saved. The next model change uses this time.'); await load(); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  return <form className="rest-times model-change-time" onSubmit={save}>
+    <section className="panel rest-kind" aria-labelledby="model-change-time">
+      <header><h2 id="model-change-time"><RefreshCw size={20}/>Model change time · {line}</h2><span>Standard {own.standard} min</span></header>
+      <p className="hint">Model Change counts down from this time and ends by itself. A model change already running keeps its time.</p>
+      <div className="model-change-stepper">
+        <button type="button" className="btn secondary" aria-label="5 minutes less" disabled={busy || Number(minutes) <= 1} onClick={() => step(-5)}><Minus size={20}/>5</button>
+        <label><input type="number" inputMode="numeric" min={1} max={240} step={1} required aria-label="Model change minutes" value={minutes} onChange={e => set(e.target.value === '' ? '' : Number(e.target.value))}/><span>min</span></label>
+        <button type="button" className="btn secondary" aria-label="5 minutes more" disabled={busy || Number(minutes) >= 240} onClick={() => step(5)}><Plus size={20}/>5</button>
+      </div>
+      <p className="rest-times-source">{own.custom ? <><Check size={15}/>Saved by {own.updatedBy} · {when(own.updatedAt)}</> : 'Standard time for this line'}</p>
+    </section>
+    {others.length > 0 && <fieldset className="rest-also"><legend>Also use this time on</legend>{others.map(other => <label key={other}><input type="checkbox" checked={also.includes(other)} onChange={e => setAlso(a => e.target.checked ? [...a, other] : a.filter(x => x !== other))}/>{other}</label>)}<button type="button" className="text-btn" onClick={() => setAlso(also.length === others.length ? [] : others)}>{also.length === others.length ? 'None' : 'All lines'}</button></fieldset>}
+    {(problem || error) && <div className="form-error" role="alert">{problem || error}</div>}
+    {saved && <p className="list-success" role="status"><Check size={16}/>{saved}</p>}
+    <div className="rest-actions">
+      <button type="submit" className="btn primary" disabled={busy || !!problem || Number(minutes) === own.minutes && !also.length}><Save size={18}/>{busy ? 'Saving…' : 'Save model change time'}</button>
+      <button type="button" className="btn secondary" disabled={busy || Number(minutes) === own.standard} onClick={() => set(own.standard)}><RotateCcw size={18}/>Standard time</button>
     </div>
   </form>;
 }

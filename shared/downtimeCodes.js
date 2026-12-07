@@ -33,5 +33,7 @@ export const modelChangeCode = all.find(item => item.code === 'Y1');
 // Model Change has a fixed length per plant (agreed 2026-12-02): Sendayan (SDY lines) 15 min, Port Klang 30 min. The timer
 // always counts down from it; at zero it ends by itself and the line goes back to Normal, so it shows Delay until a piece comes.
 export const isModelChangeReason = (category, reason) => category === 'Schedule' && String(reason || '').toLowerCase().includes('model change');
+// These are the standards; each line can have its own time (Settings → Rest times, server/modelChangeTimes.js).
 export const modelChangeMinutes = line => /^SDY/.test(String(line || '')) ? 15 : 30;
-export const withModelChangeTarget = (line, p) => p.action === 'start' && isModelChangeReason(p.category, p.reason) ? { ...p, targetMinutes: modelChangeMinutes(line) } : p;
+export const cleanModelChangeMinutes = value => { const n = Number(value); if (!Number.isInteger(n) || n < 1 || n > 240) throw new Error('Model change time must be 1 to 240 minutes.'); return n; };
+export const withModelChangeTarget = (line, p, minutes = modelChangeMinutes(line)) => p.action === 'start' && isModelChangeReason(p.category, p.reason) ? { ...p, targetMinutes: minutes } : p;
