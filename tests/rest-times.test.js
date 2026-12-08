@@ -13,16 +13,21 @@ const my = (text, date = '2026-12-02') => Date.parse(`${date}T${text}+08:00`);
 const shiftOf = (date, shift, overtime) => ({ id: `${date}-${shift}`, date, shift, overtime, ...shiftSchedule(date, shift, overtime) });
 const crew = { supervisor: 'S', leader: 'L', forming: ['A'], waterjet: ['B'], assembly: ['C'], quality: 'Q' };
 
-test('default rest times: Port Klang and SDY2 at 11:30, SDY1 at 12:00, the same night and OT rests on every line', () => {
+test('default rest times: Port Klang at 11:30 and 19:00; Sendayan as finalised 2026-12-08 (SDY1 = FC line 1, SDY2 = FC line 2)', () => {
   const at = (line, shift, overtime) => restWindows(shiftOf('2026-12-02', shift, overtime), defaultRests(line)).map(w => [w.from, w.to]);
-  assert.deepEqual(at('ABB7', 'Day', false), [[my('11:30:00'), my('12:15:00')]]);
-  assert.deepEqual(at('SDY2', 'Day', false), [[my('11:30:00'), my('12:15:00')]]);
-  assert.deepEqual(at('SDY1', 'Day', false), [[my('12:00:00'), my('12:45:00')]]);
-  for (const line of ['ABB2', 'SDY1']) {
-    assert.deepEqual(at(line, 'Night', false), [[my('19:00:00'), my('19:45:00')]]);
-    assert.deepEqual(at(line, 'Day', true), [[my('12:00:00'), my('12:45:00')], [my('16:15:00'), my('16:30:00')]]);
-    assert.deepEqual(at(line, 'Night', true), [[my('00:00:00', '2026-12-03'), my('00:30:00', '2026-12-03')], [my('04:00:00', '2026-12-03'), my('04:30:00', '2026-12-03')]], 'after midnight is the next calendar day');
+  const w = (...rows) => rows.map(([a, b, d]) => [my(`${a}:00`, d), my(`${b}:00`, d)]), next = '2026-12-03';
+  for (const line of ['ABB2', 'ABB3', 'ABB7']) {
+    assert.deepEqual(at(line, 'Day', false), w(['11:30', '12:15']));
+    assert.deepEqual(at(line, 'Night', false), w(['19:00', '19:45']));
+    assert.deepEqual(at(line, 'Day', true), w(['12:00', '12:45'], ['16:15', '16:30']));
   }
+  assert.deepEqual(at('SDY1', 'Day', false), w(['12:00', '12:45']));
+  assert.deepEqual(at('SDY2', 'Day', false), w(['11:30', '12:15']));
+  assert.deepEqual(at('SDY1', 'Day', true), w(['12:00', '12:45'], ['16:15', '16:30']));
+  assert.deepEqual(at('SDY2', 'Day', true), w(['11:30', '12:15'], ['16:15', '16:30']));
+  for (const line of ['SDY1', 'SDY2']) assert.deepEqual(at(line, 'Night', false), w(['20:00', '20:45']));
+  for (const line of ['ABB2', 'SDY1', 'SDY2']) assert.deepEqual(at(line, 'Night', true), w(['00:00', '00:30', next], ['04:00', '04:30', next]), 'after midnight is the next calendar day');
+  for (const line of ['ABB2', 'SDY1', 'SDY2']) assert.equal(defaultRests(line).friday, null);
 });
 
 test('an edited table is checked: time format, inside the shift, no overlap, at most three', () => {
@@ -127,9 +132,11 @@ test('rest times are saved per line, logged in Shift History, and a rest already
 
 test('an edit during the shift: rests taken stay and count; only later new rests are added (SDY1, 7 Dec 2026)', t => {
   const night = (time, date = '2026-12-07') => my(time, date);
-  t.mock.timers.enable({ apis: ['Date'], now: night('19:13:00') });
+  t.mock.timers.enable({ apis: ['Date'], now: night('17:00:00') });
   const db = openStore(':memory:'), shift = { ...shiftOf('2026-12-07', 'Night', false), status: 'active' };
   const rest = createRestTimes({ db, lines: () => ['SDY1'], currentShift: () => shift });
+  rest.save(['SDY1'], { ...defaultRests('SDY1'), night: [['19:00', '19:45']] }, 'Developer'); // the table on 7 Dec
+  t.mock.timers.setTime(night('19:13:00'));
   rest.save(['SDY1'], { ...defaultRests('SDY1'), night: [['20:00', '20:45']] }, 'Exec');
   assert.deepEqual(rest.restWindowsFor('SDY1', shift), [{ from: night('19:00:00'), to: night('19:45:00') }], 'moved during the 19:00 rest: one rest, not two');
   t.mock.timers.setTime(night('20:10:00'));

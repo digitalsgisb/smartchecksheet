@@ -76,7 +76,7 @@ export default function RestTimes({ line }) {
     {saved && <p className="list-success" role="status"><Check size={16}/>{saved}</p>}
     {!locked && <div className="rest-actions">
       <button type="submit" className="btn primary" disabled={busy || !!problem || !changed && !also.length}><Save size={18}/>{busy ? 'Saving…' : 'Save rest times'}</button>
-      <button type="button" className="btn secondary" disabled={busy || JSON.stringify(draft) === JSON.stringify(own.defaults)} onClick={() => { setSaved(''); setDraft(structuredClone(own.defaults)); }}><RotateCcw size={18}/>Standard times</button>
+      <button type="button" className="btn secondary" disabled={busy || JSON.stringify(draft) === JSON.stringify({ ...own.defaults, friday: draft.friday })} onClick={() => { setSaved(''); setDraft(d => ({ ...structuredClone(own.defaults), friday: d.friday })); }}><RotateCcw size={18}/>Standard times</button>
     </div>}
   </form><ModelChangeTime line={line}/></>;
 }

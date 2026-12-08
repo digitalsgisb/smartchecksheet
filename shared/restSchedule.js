@@ -12,8 +12,12 @@ export const restViewRoles = ['executive', 'management', 'developer'];
 export const restEditRoles = ['developer'];
 export const maxRests = 3;
 const base = { day: [['11:30', '12:15']], night: [['19:00', '19:45']], dayOt: [['12:00', '12:45'], ['16:15', '16:30']], nightOt: [['00:00', '00:30'], ['04:00', '04:30']] };
-// Sendayan Line 1 eats later on a normal day shift; every other line (Port Klang and SDY2) uses the base table.
-const lineDefaults = { SDY1: { day: [['12:00', '12:45']] } };
+// Sendayan times finalised 2026-12-08 (SDY1 = FC line 1, SDY2 = FC line 2): night rest at 20:00 on both; FC line 1 eats at
+// 12:00 on the day shift, FC line 2 at 11:30. Port Klang lines use the base table.
+const lineDefaults = {
+  SDY1: { day: [['12:00', '12:45']], night: [['20:00', '20:45']], dayOt: [['12:00', '12:45'], ['16:15', '16:30']] },
+  SDY2: { day: [['11:30', '12:15']], night: [['20:00', '20:45']], dayOt: [['11:30', '12:15'], ['16:15', '16:30']] }
+};
 // friday: null = Friday follows the normal times; or a second table (same four kinds) used on a shift that starts on a Friday.
 export const defaultRests = line => structuredClone({ ...base, ...(lineDefaults[line] || {}), friday: null });
 export const isFriday = date => new Date(`${date}T00:00:00Z`).getUTCDay() === 5;
