@@ -168,7 +168,7 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
     <div className="wall-bar">
       <h1>{phone ? 'All lines' : VIEWS.find(item => item.id === view.id).title}</h1>
       {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. Phones choose a view instead. */}
-      {phone && <div className="wall-views wall-phone-views" role="group" aria-label="View">{PHONE_VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === phoneView} onClick={() => choosePhoneView(item.id)}><span>{item.label}</span></button>)}</div>}
+      {phone && <SlideGroup className="wall-views wall-phone-views" role="group" aria-label="View" selector="[aria-pressed=true]">{PHONE_VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === phoneView} onClick={() => choosePhoneView(item.id)}><span>{item.label}</span></button>)}</SlideGroup>}
       {!phone && <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} className={held ? 'held' : ''} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>}
       {plants.length > 2 && <SlideGroup className="wall-plants" role="group" aria-label="Plant" selector="[aria-pressed=true]">{plants.map(item => <button key={item.id} type="button" aria-pressed={item.id === current.id} onClick={() => choose(item.id)}>{item.label}</button>)}</SlideGroup>}
       {!tv && <button type="button" className="btn secondary wall-tv tv-open" onClick={() => go(`tv/oee-wall/${current.id}`)}><Monitor size={18}/>Open on TV</button>}

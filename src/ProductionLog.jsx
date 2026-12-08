@@ -72,7 +72,7 @@ function sectionPlan(log, s, t) {
 // moves along the shift while zoomed, and Reset zoom or a double-click shows the whole range again. Fully zoomed out,
 // scrolling down scrolls the page as usual.
 export function Chart({ log, shown, focus, range, height }) {
-  const box = useRef(null), svg = useRef(null), geo = useRef(null), drag = useRef(null), clipId = `chart-clip-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const box = useRef(null), svg = useRef(null), geo = useRef(null), drag = useRef(null), touches = useRef(new Map()), pinch = useRef(null), clipId = `chart-clip-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [width, setWidth] = useState(800), [hover, setHover] = useState(null), [view, setView] = useState(null);
   useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(([e]) => setWidth(Math.max(300, e.contentRect.width))); ro.observe(el); return () => ro.disconnect(); }, []);
   const series = Object.entries(log.counters).filter(([key]) => shown.includes(key));
@@ -170,19 +170,45 @@ export function Chart({ log, shown, focus, range, height }) {
   }, []);
   function move(event) {
     const rect = event.currentTarget.getBoundingClientRect(), px = event.clientX - rect.left;
-    if (drag.current) { const g = geo.current, span = g.x1 - g.x0, shift = (drag.current.px - px) / g.iw * span, from = Math.min(g.bx1 - span, Math.max(g.bx0, drag.current.from + shift)); setView({ from, to: from + span }); return setHover(null); }
+    if (drag.current && !drag.current.touch) { const g = geo.current, span = g.x1 - g.x0, shift = (drag.current.px - px) / g.iw * span, from = Math.min(g.bx1 - span, Math.max(g.bx0, drag.current.from + shift)); setView({ from, to: from + span }); return setHover(null); }
     if (px < m.l || px > m.l + iw) return setHover(null);
     const t = x0 + (px - m.l) / iw * (x1 - x0);
     const future = !range && log.live && t > dataEnd;
     setHover({ px, t, future, booking: booked.find(b => b.from <= t && b.to >= t), band: bands.find(s => s.from <= t && s.to >= t), totals: future ? [] : lines.map(l => [l.key, l.label, valueAt(l, t), sectioned ? l.shiftAt(t) : null]), section: sectioned ? sectionAt(t) : null, plan: planPts.length ? Math.round(planValue(t)) : null, gap: gaps.find(g => g.from <= t && g.to >= t), hole: holes.some(([a, b]) => a <= t && b >= t) ? (started && t < started ? 'before' : 'gap') : null, slow: slows.find(s => s.a <= t && s.to >= t) });
   }
+  // Fingers, as the mouse does on a desktop: drag sideways to move a zoomed graph, pinch to zoom in or out around the fingers.
+  // Up-and-down still scrolls the page (touch-action:pan-y). A tap shows the details as before.
+  const px = event => event.clientX - svg.current.getBoundingClientRect().left;
+  function startTouch() {
+    const g = geo.current, pts = [...touches.current.values()], span = g.x1 - g.x0;
+    if (pts.length >= 2) { const [a, b] = pts, mid = (a + b) / 2; drag.current = null; pinch.current = { dist: Math.max(20, Math.abs(a - b)), span, at: g.x0 + (mid - g.left) / g.iw * span }; }
+    else if (pts.length === 1) { pinch.current = null; drag.current = { px: pts[0], from: g.x0, touch: true }; }
+    else { pinch.current = null; drag.current = null; }
+  }
+  function touchMove(event) {
+    touches.current.set(event.pointerId, px(event));
+    const g = geo.current, full = g.bx1 - g.bx0, pts = [...touches.current.values()];
+    if (pinch.current && pts.length >= 2) {
+      const [a, b] = pts, mid = (a + b) / 2, next = Math.min(full, Math.max(60000, pinch.current.span * pinch.current.dist / Math.max(20, Math.abs(a - b))));
+      setHover(null);
+      if (next >= full) { geo.current = { ...g, x0: g.bx0, x1: g.bx1 }; return setView(null); }
+      const from = Math.min(g.bx1 - next, Math.max(g.bx0, pinch.current.at - (mid - g.left) / g.iw * next));
+      geo.current = { ...g, x0: from, x1: from + next }; return setView({ from, to: from + next });
+    }
+    if (drag.current && view && Math.abs(drag.current.px - pts[0]) > 4) {
+      const span = g.x1 - g.x0, from = Math.min(g.bx1 - span, Math.max(g.bx0, drag.current.from + (drag.current.px - pts[0]) / g.iw * span));
+      geo.current = { ...g, x0: from, x1: from + span }; setHover(null); return setView({ from, to: from + span });
+    }
+    move(event);
+  }
   function down(event) {
+    if (event.pointerType === 'touch') { touches.current.set(event.pointerId, px(event)); try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } startTouch(); if (touches.current.size === 1) move(event); return; }
     if (view && event.pointerType === 'mouse' && event.button === 0) { drag.current = { px: event.clientX - event.currentTarget.getBoundingClientRect().left, from: x0 }; event.currentTarget.setPointerCapture(event.pointerId); return; }
     move(event);
   }
-  const up = () => { drag.current = null; };
+  const up = event => { if (event?.pointerType === 'touch') { touches.current.delete(event.pointerId); return startTouch(); } drag.current = null; };
   return <div className={`production-chart${view ? ' zoomed' : ''}`} ref={box}>
-    <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={move} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
+    <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={event => event.pointerType === 'touch' ? touchMove(event) : move(event)} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
       <defs><pattern id={`${clipId}-delay`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill={modeColors.DELAY} fillOpacity=".5"/><line x1="0" y1="0" x2="0" y2="8" stroke={modeColors.DELAY} strokeWidth="4"/></pattern><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><pattern id={`${clipId}-missed`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#4f8ff7" strokeOpacity=".45" strokeWidth="4"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
       {yTicks.map(v => <g key={v}><line x1={m.l} x2={m.l + iw} y1={sy(v)} y2={sy(v)} className="grid"/><text x={m.l - 8} y={sy(v) + 4} textAnchor="end" className="axis">{v}</text></g>)}
       {(edges ? [x0, x1] : xTicks).map((t, i) => <text key={t} x={sx(t)} y={h - 8} textAnchor={edges ? (i ? 'end' : 'start') : 'middle'} className="axis">{clock(t, seconds)}</text>)}

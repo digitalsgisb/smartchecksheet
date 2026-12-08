@@ -153,6 +153,8 @@
 /* Phones: Summary / Checksheet / Production log switch under the title, full width, thumb-sized segments.
    The checksheet and graph keep the wall's panels, one line per card, at heights that read on a phone. */
 .wall-phone-views { width:100%; }
+.wall-phone-views::before { background:var(--surface-3); border-radius:var(--radius-pill); }
+.wall-phone-views button[aria-pressed=true] { background:none; transition:color var(--dur-2) var(--ease-out); }
 .wall-phone-views button { flex:1 1 0; min-width:0; min-height:44px; padding:0 6px; font-size:14px; white-space:nowrap; }
 @media (max-width:600px) {
   .page-oee-wall .wall-board { min-height:0; padding:12px; gap:10px; border-radius:20px; }
