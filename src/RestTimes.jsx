@@ -9,7 +9,7 @@ import './rest-times.css';
 
 // Settings → Rest times: executives and managers see the times; only a developer changes them (read-only for the rest). Each shift is drawn as a bar from its start to its end with the
 // rests on it in rest yellow, so a typo (16:15 instead of 12:15) shows at once. Saving applies straight away, also to the
-// running shift; a rest already under way keeps its end. Friday can have its own times (e.g. a longer rest for Friday prayers).
+// running shift; rests it has already started keep their times and count as its first rests (no second rest). Friday can have its own times (e.g. a longer rest for Friday prayers).
 const when = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' });
 const minutesOf = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
 const span = { day: ['08:00', 495], night: ['16:15', 495], dayOt: ['08:00', 720], nightOt: ['20:00', 720] };

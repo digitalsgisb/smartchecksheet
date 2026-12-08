@@ -99,7 +99,7 @@ test('a live line sends the running shift rests to its Pi until the Pi reports t
   assert.throws(() => workspace.action('mode', { mode: 'REST' }, 'Operator'), /fixed rest times/);
 });
 
-test('rest times are saved per line, logged in Shift History, and a rest under way keeps its end', t => {
+test('rest times are saved per line, logged in Shift History, and a rest already started counts as the shift rest', t => {
   t.mock.timers.enable({ apis: ['Date'], now: my('11:40:00') });
   const db = openStore(':memory:'), history = createShiftHistory({ db }), changed = [];
   const shift = { ...shiftOf('2026-12-02', 'Day', false), status: 'active' };
@@ -110,7 +110,10 @@ test('rest times are saved per line, logged in Shift History, and a rest under w
   assert.deepEqual(rest.table('SDY1').day, [['12:00', '12:30']]);
   assert.deepEqual(rest.restWindowsFor('ABB2', shift), [{ from: my('11:30:00'), to: my('12:15:00') }], 'the 11:30 rest already started keeps going to 12:15');
   t.mock.timers.setTime(my('12:16:00'));
-  assert.deepEqual(rest.restWindowsFor('ABB2', shift), [{ from: my('12:00:00'), to: my('12:30:00') }]);
+  assert.deepEqual(rest.restWindowsFor('ABB2', shift), [{ from: my('11:30:00'), to: my('12:15:00') }], 'the moved rest is not given a second time');
+  const reopened = createRestTimes({ db, lines: () => ['ABB2', 'SDY1'], history, currentShift: () => shift });
+  assert.deepEqual(reopened.restWindowsFor('ABB2', shift), [{ from: my('11:30:00'), to: my('12:15:00') }], 'a server restart keeps it');
+  assert.deepEqual(rest.restWindowsFor('ABB2', { ...shiftOf('2026-12-03', 'Day', false), status: 'active' }).map(w => w.from), [my('12:00:00', '2026-12-03')], 'the next shift uses the new times');
   const logged = db.prepare("SELECT title, detail, actor, shift_id FROM shift_log WHERE line='ABB2'").get();
   assert.equal(logged.title, 'Rest times changed'); assert.equal(logged.actor, 'Exec'); assert.equal(logged.shift_id, shift.id); assert.match(logged.detail, /Day: 12:00 – 12:30/);
   const res = () => ({ code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
@@ -120,6 +123,26 @@ test('rest times are saved per line, logged in Shift History, and a rest under w
   const bad = res(); rest.routes.save({ user: { role: 'developer', lines: [] }, body: { lines: ['ABB2'], table: { ...table, day: [['16:00', '16:30']] } } }, bad); assert.equal(bad.code, 400);
   const list = res(); rest.routes.list({ user: { role: 'executive', lines: ['ABB2'] } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.custom, l.updatedBy]), [['ABB2', true, 'Exec']]); assert.equal(list.body.canEdit, false);
   const dev = res(); rest.routes.list({ user: { role: 'developer', lines: [] } }, dev); assert.equal(dev.body.canEdit, true);
+});
+
+test('an edit during the shift: rests taken stay and count; only later new rests are added (SDY1, 7 Dec 2026)', t => {
+  const night = (time, date = '2026-12-07') => my(time, date);
+  t.mock.timers.enable({ apis: ['Date'], now: night('19:13:00') });
+  const db = openStore(':memory:'), shift = { ...shiftOf('2026-12-07', 'Night', false), status: 'active' };
+  const rest = createRestTimes({ db, lines: () => ['SDY1'], currentShift: () => shift });
+  rest.save(['SDY1'], { ...defaultRests('SDY1'), night: [['20:00', '20:45']] }, 'Exec');
+  assert.deepEqual(rest.restWindowsFor('SDY1', shift), [{ from: night('19:00:00'), to: night('19:45:00') }], 'moved during the 19:00 rest: one rest, not two');
+  t.mock.timers.setTime(night('20:10:00'));
+  assert.deepEqual(rest.restWindowsFor('SDY1', shift), [{ from: night('19:00:00'), to: night('19:45:00') }]);
+  // A second rest added after the first was taken is still given.
+  rest.save(['SDY1'], { ...defaultRests('SDY1'), night: [['18:00', '18:30'], ['22:00', '22:15']] }, 'Developer');
+  assert.deepEqual(rest.restWindowsFor('SDY1', shift), [{ from: night('19:00:00'), to: night('19:45:00') }, { from: night('22:00:00'), to: night('22:15:00') }]);
+  // Edited before any rest of the shift: the new times apply as they are.
+  const fresh = { ...shiftOf('2026-12-08', 'Night', false), status: 'active' };
+  t.mock.timers.setTime(night('17:00:00', '2026-12-08'));
+  const other = createRestTimes({ db: openStore(':memory:'), lines: () => ['SDY1'], currentShift: () => fresh });
+  other.save(['SDY1'], { ...defaultRests('SDY1'), night: [['20:00', '20:45']] }, 'Developer');
+  assert.deepEqual(other.restWindowsFor('SDY1', fresh), [{ from: night('20:00:00', '2026-12-08'), to: night('20:45:00', '2026-12-08') }]);
 });
 
 test('Friday can have its own rest times; other days and an unset Friday use the normal table', () => {
