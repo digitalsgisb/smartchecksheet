@@ -16,6 +16,9 @@ const COUNT_LINES = new Set(['SDY1', 'SDY2']);
 const remembered = () => { try { return localStorage.getItem('oee-wall-plant') || 'all'; } catch { return 'all'; } };
 const VIEWS = [{ id: 'oee', label: 'OEE', title: 'Line OEE' }, { id: '4m', label: '4M', title: '4M board' }, { id: 'checksheet', label: 'Checksheet', title: 'Live checksheet' }, { id: 'log', label: 'Production log', title: 'Production log' }];
 const VIEW_SECONDS = 20;
+// Phones: no loop. The manager picks a view: a short card per line, the live checksheet, or the production log graph.
+const PHONE_VIEWS = [{ id: 'summary', label: 'Summary' }, { id: 'checksheet', label: 'Checksheet' }, { id: 'log', label: 'Production log' }];
+const rememberedPhoneView = () => { try { const id = localStorage.getItem('oee-wall-phone-view'); return PHONE_VIEWS.some(item => item.id === id) ? id : 'summary'; } catch { return 'summary'; } };
 const mean = values => values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
 
 // One line: the main OEE board cut down to the tiles that matter at a glance, on a 12 x 16 grid.
@@ -117,7 +120,7 @@ function LogPanel({ item, onHold }) {
 const PANELS = { oee: LinePanel, '4m': HenkatenPanel, checksheet: ChecksheetPanel, log: LogPanel };
 function PlantRow({ name, lines, view, now, phone, onHold }) {
   const running = lines.filter(item => item.running), idle = lines.filter(item => !item.running);
-  const average = mean(running.filter(item => item.machine && item.connected).map(item => item.oee)), Panel = phone ? PhoneLineCard : PANELS[view];
+  const average = mean(running.filter(item => item.machine && item.connected).map(item => item.oee)), Panel = phone && view === 'summary' ? PhoneLineCard : PANELS[view];
   return <section className="wall-plant" aria-label={name}>
     <header className="wall-plant-head">
       <h2>{name}</h2>
@@ -135,6 +138,8 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
   const [data, setData] = useState(null), [error, setError] = useState('');
   const [chosen, setChosen] = useState(remembered);
   const [view, setView] = useState(() => ({ id: 'oee', at: Date.now() })), [held, setHeld] = useState(false), phone = usePhone() && !tv;
+  const [phoneView, setPhoneView] = useState(rememberedPhoneView);
+  function choosePhoneView(id) { setPhoneView(id); try { localStorage.setItem('oee-wall-phone-view', id); } catch { /* per-screen convenience only */ } }
   useEffect(() => { if (phone || held) return; const timer = setTimeout(() => setView(({ id }) => ({ id: VIEWS[(VIEWS.findIndex(item => item.id === id) + 1) % VIEWS.length].id, at: Date.now() })), VIEW_SECONDS * 1000); return () => clearTimeout(timer); }, [view, phone, held]);
   // Someone is reading a graph: hold the loop, then give the view a fresh 20 s when they move off it.
   function hold(on) { setHeld(on); if (!on) setView(({ id }) => ({ id, at: Date.now() })); }
@@ -162,7 +167,8 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
   return <div className="wall">
     <div className="wall-bar">
       <h1>{phone ? 'All lines' : VIEWS.find(item => item.id === view.id).title}</h1>
-      {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. Phones show one card per line instead. */}
+      {/* The loop: the current view's pill fills over its 20 s, so the floor can see what comes next. Phones choose a view instead. */}
+      {phone && <div className="wall-views wall-phone-views" role="group" aria-label="View">{PHONE_VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === phoneView} onClick={() => choosePhoneView(item.id)}><span>{item.label}</span></button>)}</div>}
       {!phone && <div className="wall-views" role="group" aria-label="View">{VIEWS.map(item => <button key={item.id} type="button" aria-pressed={item.id === view.id} onClick={() => setView({ id: item.id, at: Date.now() })}>{item.id === view.id && <i key={view.at} className={held ? 'held' : ''} style={{ '--view-s': `${VIEW_SECONDS}s` }}/>}<span>{item.label}</span></button>)}</div>}
       {plants.length > 2 && <SlideGroup className="wall-plants" role="group" aria-label="Plant" selector="[aria-pressed=true]">{plants.map(item => <button key={item.id} type="button" aria-pressed={item.id === current.id} onClick={() => choose(item.id)}>{item.label}</button>)}</SlideGroup>}
       {!tv && <button type="button" className="btn secondary wall-tv tv-open" onClick={() => go(`tv/oee-wall/${current.id}`)}><Monitor size={18}/>Open on TV</button>}
@@ -170,6 +176,6 @@ export default function OeeWall({ tv, plant: routePlant, go }) {
     {error && <div className="notice" role="status">{error} Showing the last figures received.</div>}
     {!data ? !error && <div className="wall-empty" role="status"><strong>Loading lines</strong></div>
       : !lines.length ? <div className="wall-empty" role="status"><strong>No lines</strong><span>Your account has no production lines yet.</span></div>
-      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} view={view.id} phone={phone} onHold={hold} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
+      : <div className="wall-rows">{groups.map(([name, items]) => <PlantRow key={name} name={name} lines={items} view={phone ? phoneView : view.id} phone={phone} onHold={hold} now={Date.now() + (data.serverTime ? data.serverTime - data.receivedAt : 0)}/>)}</div>}
   </div>;
 }

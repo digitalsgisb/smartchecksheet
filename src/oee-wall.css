@@ -149,3 +149,29 @@
 .tv-mode.page-oee-wall .wall-log-plot { min-height:0; }
 .wall-log-note { position:absolute; inset:0; display:grid; place-items:center; margin:0; padding:16px; text-align:center; color:var(--text-3); font-size:clamp(15px,2vh,22px); border:1px dashed #ffffff1f; border-radius:12px; }
 .wall-views button i.held { animation-play-state:paused; }
+
+/* Phones: Summary / Checksheet / Production log switch under the title, full width, thumb-sized segments.
+   The checksheet and graph keep the wall's panels, one line per card, at heights that read on a phone. */
+.wall-phone-views { width:100%; }
+.wall-phone-views button { flex:1 1 0; min-width:0; min-height:44px; padding:0 6px; font-size:14px; white-space:nowrap; }
+@media (max-width:600px) {
+  .page-oee-wall .wall-board { min-height:0; padding:12px; gap:10px; border-radius:20px; }
+  .page-oee-wall .wall-log-plot { flex:none; height:300px; min-height:0; }
+  .page-oee-wall .wall-log-head { gap:6px 10px; }
+  .page-oee-wall .wall-log-count { font-size:26px; }
+  .page-oee-wall .wall-board .tv-live-empty { min-height:160px; }
+  /* Checksheet: model across the top, the four figures two by two; the PRS sheet keeps its columns and scrolls sideways. */
+  .page-oee-wall .wall-board .tv-live-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .page-oee-wall .wall-board .tv-live-tile.wide { grid-column:1 / -1; }
+  .page-oee-wall .wall-board .tv-live-tile>span, .page-oee-wall .wall-board .tv-live-tile>em { font-size:13px; }
+  .page-oee-wall .wall-board .tv-live-tile>strong { font-size:24px; }
+  .page-oee-wall .wall-board .tv-live .tv-prs { overflow-x:auto; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
+  .page-oee-wall .wall-board .tv-live .prs-table.tv { min-width:640px; border-collapse:separate; border-spacing:0; }
+  .page-oee-wall .wall-board .tv-live .prs-table.tv th, .page-oee-wall .wall-board .tv-live .prs-table.tv td { padding:4px 5px; }
+  /* No and Time stay put while the rest slides under them, so Plan / Actual / +/- always line up with their hour. */
+  .page-oee-wall .wall-board .prs-table.tv thead tr:first-child th:nth-child(-n+2), .page-oee-wall .wall-board .prs-table.tv tbody .prs-no, .page-oee-wall .wall-board .prs-table.tv tbody .prs-time { position:sticky; z-index:1; }
+  .page-oee-wall .wall-board .prs-table.tv thead tr:first-child th:first-child, .page-oee-wall .wall-board .prs-table.tv tbody .prs-no { left:0; width:28px; min-width:28px; }
+  .page-oee-wall .wall-board .prs-table.tv thead tr:first-child th:nth-child(2), .page-oee-wall .wall-board .prs-table.tv tbody .prs-time { left:28px; box-shadow:8px 0 8px -8px #000c; }
+  .page-oee-wall .wall-board .prs-table.tv tbody .prs-no, .page-oee-wall .wall-board .prs-table.tv tbody .prs-time { background:#0f151e; }
+  .page-oee-wall .wall-board .prs-table.tv tbody .live-row .prs-no, .page-oee-wall .wall-board .prs-table.tv tbody .live-row .prs-time { background:linear-gradient(oklch(0.72 0.15 252 / 0.16), oklch(0.72 0.15 252 / 0.16)), #0f151e; }
+}
