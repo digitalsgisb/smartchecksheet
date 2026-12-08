@@ -115,9 +115,11 @@ test('rest times are saved per line, logged in Shift History, and a rest under w
   assert.equal(logged.title, 'Rest times changed'); assert.equal(logged.actor, 'Exec'); assert.equal(logged.shift_id, shift.id); assert.match(logged.detail, /Day: 12:00 – 12:30/);
   const res = () => ({ code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
   const denied = res(); rest.routes.save({ user: { role: 'supervisor', lines: ['ABB2'] }, body: { lines: ['ABB2'], table } }, denied); assert.equal(denied.code, 403);
-  const foreign = res(); rest.routes.save({ user: { role: 'executive', lines: ['ABB2'] }, body: { lines: ['SDY1'], table } }, foreign); assert.equal(foreign.code, 400);
-  const bad = res(); rest.routes.save({ user: { role: 'executive', lines: ['ABB2'] }, body: { lines: ['ABB2'], table: { ...table, day: [['16:00', '16:30']] } } }, bad); assert.equal(bad.code, 400);
-  const list = res(); rest.routes.list({ user: { role: 'executive', lines: ['ABB2'] } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.custom, l.updatedBy]), [['ABB2', true, 'Exec']]);
+  // Locked 2026-12-08: executives and managers see the times; only a developer saves them.
+  for (const role of ['executive', 'management']) { const locked = res(); rest.routes.save({ user: { role, lines: ['ABB2'] }, body: { lines: ['ABB2'], table } }, locked); assert.equal(locked.code, 403); assert.match(locked.body.error, /locked/i); }
+  const bad = res(); rest.routes.save({ user: { role: 'developer', lines: [] }, body: { lines: ['ABB2'], table: { ...table, day: [['16:00', '16:30']] } } }, bad); assert.equal(bad.code, 400);
+  const list = res(); rest.routes.list({ user: { role: 'executive', lines: ['ABB2'] } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.custom, l.updatedBy]), [['ABB2', true, 'Exec']]); assert.equal(list.body.canEdit, false);
+  const dev = res(); rest.routes.list({ user: { role: 'developer', lines: [] } }, dev); assert.equal(dev.body.canEdit, true);
 });
 
 test('Friday can have its own rest times; other days and an unset Friday use the normal table', () => {

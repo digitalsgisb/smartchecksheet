@@ -2,7 +2,7 @@
 // standard in shared/downtimeCodes.js (Sendayan 15 min, Port Klang 30 min). The next Model Change timer started on the
 // line counts down from it; a timer already running keeps the time it started with. Edits go to Shift History.
 import { modelChangeMinutes, cleanModelChangeMinutes } from '../shared/downtimeCodes.js';
-import { restEditRoles } from '../shared/restSchedule.js';
+import { restViewRoles } from '../shared/restSchedule.js';
 
 export function createModelChangeTimes({ db, lines, history = null, onChange = () => {}, currentShift = () => null, now = () => Date.now() }) {
   db.exec('CREATE TABLE IF NOT EXISTS model_change_times (line TEXT PRIMARY KEY, minutes INTEGER NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL)');
@@ -18,7 +18,7 @@ export function createModelChangeTimes({ db, lines, history = null, onChange = (
     }
     return minutes;
   }
-  const allowed = req => restEditRoles.includes(req.user?.role);
+  const allowed = req => restViewRoles.includes(req.user?.role);
   const userLines = req => lines().filter(line => req.user.role === 'developer' || req.user.role === 'management' || (req.user.lines || []).includes(line));
   return {
     minutesFor, save,

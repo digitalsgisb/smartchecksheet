@@ -1,5 +1,6 @@
 // Fixed rest times (agreed 2026-12-02): rest follows the clock, not a button, so it cannot be stretched to cover a missed plan.
-// Each line has a table of rest windows per shift kind; executives and managers edit it (Settings → Rest times).
+// Each line has a table of rest windows per shift kind (Settings → Rest times). Executives and managers see it; only a
+// developer changes it (boss's rule 2026-12-08, after a mid-shift edit gave SDY1 two rests on 7 Dec).
 // The server turns the table into the running shift's windows and sends them to the line's Pi (checksheet/rest_schedule).
 export const restKinds = [
   { key: 'day', label: 'Day', hours: '08:00 – 16:15', shift: 'Day', overtime: false },
@@ -7,7 +8,8 @@ export const restKinds = [
   { key: 'dayOt', label: 'Day with OT', hours: '08:00 – 20:00', shift: 'Day', overtime: true },
   { key: 'nightOt', label: 'Night with OT', hours: '20:00 – 08:00', shift: 'Night', overtime: true }
 ];
-export const restEditRoles = ['executive', 'management', 'developer'];
+export const restViewRoles = ['executive', 'management', 'developer'];
+export const restEditRoles = ['developer'];
 export const maxRests = 3;
 const base = { day: [['11:30', '12:15']], night: [['19:00', '19:45']], dayOt: [['12:00', '12:45'], ['16:15', '16:30']], nightOt: [['00:00', '00:30'], ['04:00', '04:30']] };
 // Sendayan Line 1 eats later on a normal day shift; every other line (Port Klang and SDY2) uses the base table.

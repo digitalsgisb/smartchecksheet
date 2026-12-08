@@ -1,7 +1,7 @@
 /* Rest times editor: each shift is a track from start to end, rests in rest yellow on it. */
 .rest-times{max-width:1100px}
 .rest-times-source{display:flex;align-items:center;gap:6px;margin:-6px 0 18px;color:var(--text-2);font-size:14px}
-.rest-kinds{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));align-items:start}
+.rest-kinds{border:0;padding:0;margin:0;min-width:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));align-items:start}
 .rest-kind{padding:20px 22px;min-width:0}
 .rest-kind>header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
 .rest-kind h2{margin:0;font-size:20px}.rest-kind>header span{color:var(--text-2);font-variant-numeric:tabular-nums}
@@ -32,3 +32,5 @@
 .model-change-time{margin-top:32px}.model-change-time h2{display:flex;align-items:center;gap:8px}
 .model-change-stepper{display:flex;align-items:center;gap:12px;margin:12px 0}.model-change-stepper .btn{min-height:56px;min-width:72px;font-size:18px}
 .model-change-stepper label{display:flex;align-items:baseline;gap:6px;font-weight:700}.model-change-stepper input{width:110px;min-height:56px;font-size:28px;font-weight:700;text-align:center}
+.rest-lock-note{display:flex;align-items:center;gap:8px;margin:-8px 0 18px;padding:10px 14px;border-radius:10px;background:var(--surface-2,rgba(127,127,127,.12));color:var(--text-2);font-size:15px;font-weight:600}
+.rest-locked .time-field:disabled{cursor:default;opacity:1}

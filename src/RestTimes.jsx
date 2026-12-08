@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, CopyPlus, Minus, Plus, RefreshCw, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
+import { Check, CopyPlus, Lock, Minus, Plus, RefreshCw, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
 import { api } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import { cleanRestTable, maxRests, restMinutes } from '../shared/restSchedule.js';
@@ -7,7 +7,7 @@ import { cleanModelChangeMinutes } from '../shared/downtimeCodes.js';
 import { TimeField } from './TimeWheel.jsx';
 import './rest-times.css';
 
-// Settings → Rest times (executive, management, developer). Each shift is drawn as a bar from its start to its end with the
+// Settings → Rest times: executives and managers see the times; only a developer changes them (read-only for the rest). Each shift is drawn as a bar from its start to its end with the
 // rests on it in rest yellow, so a typo (16:15 instead of 12:15) shows at once. Saving applies straight away, also to the
 // running shift; a rest already under way keeps its end. Friday can have its own times (e.g. a longer rest for Friday prayers).
 const when = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' });
@@ -36,7 +36,7 @@ export default function RestTimes({ line }) {
   if (!data) return <PageSkeleton variant="table" label="Loading rest times"/>;
   const own = data.lines.find(l => l.line === line);
   if (!own || !draft) return <div className="page-content"><p className="hint">{line} is not one of your lines.</p></div>;
-  const others = data.lines.map(l => l.line).filter(l => l !== line);
+  const others = data.lines.map(l => l.line).filter(l => l !== line), locked = !data.canEdit;
   const friday = day === 'friday', table = friday ? draft.friday : draft;
   const edit = (kind, change) => { setSaved(''); setError(''); setDraft(d => friday ? { ...d, friday: { ...d.friday, [kind]: change(d.friday[kind]) } } : { ...d, [kind]: change(d[kind]) }); };
   const setFriday = value => { setSaved(''); setError(''); setDraft(d => ({ ...d, friday: value })); };
@@ -48,13 +48,14 @@ export default function RestTimes({ line }) {
     try { const targets = [line, ...also]; await api('/rest-times', { lines: targets, table: draft }, 'PUT'); setSaved(targets.length > 1 ? `Saved for ${targets.join(', ')}.` : 'Saved. The line follows the new times now.'); await load(); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  return <><form className="rest-times" onSubmit={save}>
+  return <><form className={`rest-times${locked ? ' rest-locked' : ''}`} onSubmit={save}>
     <div className="page-intro"><div><h1>Rest times · {line}</h1><p>Rest starts and ends by itself at these times. Output keeps counting; the plan and operating time stop.</p></div></div>
     <p className="rest-times-source">{own.custom ? <><Check size={15}/>Saved by {own.updatedBy} · {when(own.updatedAt)}</> : 'Standard times for this line'}</p>
+    {locked && <p className="rest-lock-note"><Lock size={16}/>Locked. Only a developer can change rest times.</p>}
     <div className="rest-day" role="group" aria-label="Which days">{[['normal', 'Sat – Thu'], ['friday', 'Friday']].map(([v, l]) => <button key={v} type="button" className={`btn ${day === v ? 'primary' : 'secondary'}`} aria-pressed={day === v} onClick={() => setDay(v)}>{l}{v === 'friday' && <small>{draft.friday ? 'Own times' : 'Same as other days'}</small>}</button>)}</div>
-    {friday && !draft.friday && <div className="panel rest-friday-off"><p>Friday uses the same rest times as the other days.</p><button type="button" className="btn primary" onClick={() => setFriday(structuredClone(Object.fromEntries(data.kinds.map(k => [k.key, draft[k.key]]))))}><CopyPlus size={18}/>Set Friday rest times</button></div>}
-    {friday && draft.friday && <p className="rest-friday-note">Used on Friday shifts (a night shift counts as Friday when it starts on Friday). <button type="button" className="text-btn" onClick={() => setFriday(null)}><Undo2 size={16}/>Same as other days</button></p>}
-    {table && <div className="rest-kinds">{data.kinds.map(({ key, label: name, hours }) => {
+    {friday && !draft.friday && <div className="panel rest-friday-off"><p>Friday uses the same rest times as the other days.</p>{!locked && <button type="button" className="btn primary" onClick={() => setFriday(structuredClone(Object.fromEntries(data.kinds.map(k => [k.key, draft[k.key]]))))}><CopyPlus size={18}/>Set Friday rest times</button>}</div>}
+    {friday && draft.friday && <p className="rest-friday-note">Used on Friday shifts (a night shift counts as Friday when it starts on Friday). {!locked && <button type="button" className="text-btn" onClick={() => setFriday(null)}><Undo2 size={16}/>Same as other days</button>}</p>}
+    {table && <fieldset className="rest-kinds" disabled={locked}>{data.kinds.map(({ key, label: name, hours }) => {
       const rows = table[key], label = friday ? `Friday ${name}` : name;
       return <section key={key} className="panel rest-kind" aria-labelledby={`rest-${key}`}>
         <header><h2 id={`rest-${key}`}>{name}</h2><span>{hours}</span></header>
@@ -64,19 +65,19 @@ export default function RestTimes({ line }) {
           <span aria-hidden="true">to</span>
           <TimeField label={`${label} rest ${i + 1} end`} value={to} from={span[key][0]} to={lastHour(key)} onChange={next => edit(key, r => r.map((row, j) => j === i ? [row[0], next] : row))}/>
           <em>{valid(from) && valid(to) && restMinutes([from, to]) > 0 ? `${restMinutes([from, to])} min` : ''}</em>
-          <button type="button" className="icon-btn" aria-label={`Remove ${label} rest ${from} to ${to}`} onClick={() => edit(key, r => r.filter((_, j) => j !== i))}><Trash2 size={18}/></button>
+          {!locked && <button type="button" className="icon-btn" aria-label={`Remove ${label} rest ${from} to ${to}`} onClick={() => edit(key, r => r.filter((_, j) => j !== i))}><Trash2 size={18}/></button>}
         </li>)}</ul>
         {!rows.length && <p className="hint">No rest in this shift.</p>}
-        {rows.length < maxRests && <button type="button" className="text-btn rest-add" onClick={() => edit(key, r => [...r, r.length ? [r.at(-1)[1], r.at(-1)[1]] : [span[key][0], span[key][0]]])}><Plus size={16}/>Add rest</button>}
+        {!locked && rows.length < maxRests && <button type="button" className="text-btn rest-add" onClick={() => edit(key, r => [...r, r.length ? [r.at(-1)[1], r.at(-1)[1]] : [span[key][0], span[key][0]]])}><Plus size={16}/>Add rest</button>}
       </section>;
-    })}</div>}
-    {others.length > 0 && <fieldset className="rest-also"><legend>Also use these times on</legend>{others.map(other => <label key={other}><input type="checkbox" checked={also.includes(other)} onChange={e => setAlso(a => e.target.checked ? [...a, other] : a.filter(x => x !== other))}/>{other}</label>)}<button type="button" className="text-btn" onClick={() => setAlso(also.length === others.length ? [] : others)}>{also.length === others.length ? 'None' : 'All lines'}</button></fieldset>}
+    })}</fieldset>}
+    {!locked && others.length > 0 && <fieldset className="rest-also"><legend>Also use these times on</legend>{others.map(other => <label key={other}><input type="checkbox" checked={also.includes(other)} onChange={e => setAlso(a => e.target.checked ? [...a, other] : a.filter(x => x !== other))}/>{other}</label>)}<button type="button" className="text-btn" onClick={() => setAlso(also.length === others.length ? [] : others)}>{also.length === others.length ? 'None' : 'All lines'}</button></fieldset>}
     {(problem || error) && <div className="form-error" role="alert">{problem || error}</div>}
     {saved && <p className="list-success" role="status"><Check size={16}/>{saved}</p>}
-    <div className="rest-actions">
+    {!locked && <div className="rest-actions">
       <button type="submit" className="btn primary" disabled={busy || !!problem || !changed && !also.length}><Save size={18}/>{busy ? 'Saving…' : 'Save rest times'}</button>
       <button type="button" className="btn secondary" disabled={busy || JSON.stringify(draft) === JSON.stringify(own.defaults)} onClick={() => { setSaved(''); setDraft(structuredClone(own.defaults)); }}><RotateCcw size={18}/>Standard times</button>
-    </div>
+    </div>}
   </form><ModelChangeTime line={line}/></>;
 }
 
