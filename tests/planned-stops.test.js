@@ -139,7 +139,7 @@ test('Model change time can be set per line: the next Model Change counts down f
   assert.equal(line.snapshot().timer.targetMinutes, 20, 'the running model change keeps its time');
   assert.equal(times.minutesFor('ABB7'), 30, 'other lines keep their own time');
   const list = { json: body => list.body = body, status() { return list; } };
-  times.routes.list({ user: { role: 'operator' } }, list); assert.match(list.body.error, /executives/);
-  times.routes.list({ user: { role: 'management' } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.minutes, l.custom]), [['SDY1', 45, true], ['ABB7', 30, false]]);
-  times.routes.save({ user: { role: 'executive', name: 'E', lines: ['SDY1'] }, body: { lines: ['ABB7'], minutes: 10 } }, list); assert.match(list.body.error, /own lines/);
+  for (const role of ['operator', 'executive', 'management']) { times.routes.list({ user: { role } }, list); assert.match(list.body.error, /locked/); }
+  times.routes.list({ user: { role: 'developer' } }, list); assert.deepEqual(list.body.lines.map(l => [l.line, l.minutes, l.custom]), [['SDY1', 45, true], ['ABB7', 30, false]]);
+  times.routes.save({ user: { role: 'executive', name: 'E', lines: ['SDY1'] }, body: { lines: ['SDY1'], minutes: 10 } }, list); assert.match(list.body.error, /locked/);
 });

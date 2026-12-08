@@ -7,7 +7,7 @@ import { cleanModelChangeMinutes } from '../shared/downtimeCodes.js';
 import { TimeField } from './TimeWheel.jsx';
 import './rest-times.css';
 
-// Settings → Rest times: executives and managers see the times; only a developer changes them (read-only for the rest). Each shift is drawn as a bar from its start to its end with the
+// Settings → Rest times: only a developer sees and changes them (page hidden from everyone else). Each shift is drawn as a bar from its start to its end with the
 // rests on it in rest yellow, so a typo (16:15 instead of 12:15) shows at once. Saving applies straight away, also to the
 // running shift; rests it has already started keep their times and count as its first rests (no second rest). Friday can have its own times (e.g. a longer rest for Friday prayers).
 const when = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short' });

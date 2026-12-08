@@ -38,7 +38,7 @@ export function createRestTimes({ db, lines, history = null, onChange = () => {}
     table, restWindowsFor, save,
     routes: {
       list(req, res) {
-        if (!allowed(req)) return res.status(403).json({ error: 'Rest times are for executives and managers.' });
+        if (!allowed(req)) return res.status(403).json({ error: 'Rest times are locked. Ask a developer.' });
         res.json({ kinds: restKinds, canEdit: canEdit(req), lines: userLines(req).map(line => { const saved = row(line); return { line, table: table(line), defaults: defaultRests(line), custom: !!saved, updatedAt: saved?.updatedAt || null, updatedBy: saved?.updatedBy || null }; }) });
       },
       save(req, res) {

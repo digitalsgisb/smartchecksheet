@@ -24,11 +24,11 @@ export function createModelChangeTimes({ db, lines, history = null, onChange = (
     minutesFor, save,
     routes: {
       list(req, res) {
-        if (!allowed(req)) return res.status(403).json({ error: 'Model change time is for executives and managers.' });
+        if (!allowed(req)) return res.status(403).json({ error: 'Model change time is locked. Ask a developer.' });
         res.json({ lines: userLines(req).map(line => { const saved = row(line); return { line, minutes: minutesFor(line), standard: modelChangeMinutes(line), custom: !!saved, updatedAt: saved?.updatedAt || null, updatedBy: saved?.updatedBy || null }; }) });
       },
       save(req, res) {
-        if (!allowed(req)) return res.status(403).json({ error: 'Model change time is for executives and managers.' });
+        if (!allowed(req)) return res.status(403).json({ error: 'Model change time is locked. Ask a developer.' });
         const own = new Set(userLines(req)), targets = Array.isArray(req.body?.lines) ? [...new Set(req.body.lines)] : [];
         if (!targets.length || targets.some(line => !own.has(line))) return res.status(400).json({ error: 'Choose your own lines.' });
         try { res.json({ minutes: save(targets, req.body?.minutes, req.user.name) }); } catch (error) { res.status(400).json({ error: error.message }); }
