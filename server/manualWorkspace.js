@@ -12,7 +12,7 @@ import { withModelChangeTarget, modelChangeMinutes } from '../shared/downtimeCod
 export function createManualWorkspace({ db, line, onChange = () => {}, history = null, henkaten = null, restWindows = () => [], bookings = () => [], modelChangeTime = null }) {
   const storageKey = 'manual:' + line;
   let state = JSON.parse(db.prepare('SELECT value FROM state WHERE line=?').get(storageKey)?.value || JSON.stringify({ ...seedState(false), line }));
-  function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(storageKey, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
+  function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(storageKey, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues, state.henkaten); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
     return { ...state, mode: 'manual', rests: currentRests(), bookings: currentBookings(), modelChangeMinutes: changeMinutes(), connected: true, machineConnected: false, serverTime: Date.now(), oeeUrl: '', models: [], people: { supervisors: [], leaders: [], operators: [], quality: [] }, commands: [],
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(storageKey) };
@@ -61,7 +61,7 @@ export function createManualWorkspace({ db, line, onChange = () => {}, history =
   }
   function resolveCategory(category, action, actor) {
     for (const item of state.issues) if (item.category === category && item.status === 'pending') { item.status = 'resolved'; item.action = action; item.resolvedAt = new Date().toISOString(); item.resolvedBy = actor; }
-    state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action };
+    state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action, checkedAt: new Date().toISOString(), checkedBy: actor };
   }
   function createReport(actor) {
     if (!state.shift) throw new Error('A shift is required before generating a report.');

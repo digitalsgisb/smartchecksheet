@@ -34,7 +34,8 @@ import { createShiftOverride } from './shiftOverride.js';
 import { createTvTimers } from './tvTimers.js';
 import { createRelayStatus } from './relayStatus.js';
 import { createShiftHistory } from './shiftHistory.js';
-import { createProductionLog } from './productionLog.js';
+import { createProductionLog, logRoles } from './productionLog.js';
+import { createLogComments } from './logComments.js';
 import { createHenkatenLog, applyHenkatenEdit, overlayIssues, editRoles } from './henkatenLog.js';
 import { productionGroup } from '../shared/productionGroups.js';
 import { withModelChangeTarget } from '../shared/downtimeCodes.js';
@@ -60,6 +61,7 @@ if (mode !== 'demo') for (const [line, item] of registry.machines()) machines.se
 const relays = createRelayStatus({ db });
 const history = createShiftHistory({ db });
 const production = createProductionLog({ db });
+const logComments = createLogComments({ db });
 const henkaten = createHenkatenLog({ db });
 let state = mode === 'attendance' ? seedState(false) : JSON.parse(db.prepare('SELECT value FROM state WHERE line = ?').get('ABB2')?.value || JSON.stringify(seedState(mode === 'demo')));
 const app = express();
@@ -128,7 +130,7 @@ const boardSnapshot = line => ({ ...shiftBoard.decorate(line, workspaceFor(line)
 syncDeveloperLines(db, configuredAccountLines());
 
 const telemetryFresh = () => mode === 'demo';
-function persist() { if (mode === 'demo') { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run('ABB2', JSON.stringify(state)); try { henkaten.sync('ABB2', state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } } }
+function persist() { if (mode === 'demo') { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run('ABB2', JSON.stringify(state)); try { henkaten.sync('ABB2', state.shift?.id, state.issues, state.henkaten); } catch (error) { console.error('Henkaten history:', error.message); } } }
 function snapshot() {
   return { ...state, mode, connected: telemetryFresh(), serverTime: Date.now(),
     oeeUrl: process.env.OEE_DASHBOARD_URL || '', models, people,
@@ -148,7 +150,7 @@ function issue(category, text, actor = 'System', action = '') {
 }
 function resolveCategory(category, action, actor) {
   for (const item of state.issues) if (item.category === category && item.status === 'pending') { item.status = 'resolved'; item.action = action; item.resolvedAt = new Date().toISOString(); item.resolvedBy = actor; }
-  state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action };
+  state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action, checkedAt: new Date().toISOString(), checkedBy: actor };
 }
 function createReport(actor) {
   if (!state.shift) throw new Error('A shift is required before generating a report.');
@@ -404,6 +406,17 @@ const productionRoutes = production.routes(line => !machines.has(line) && !(mode
 app.get('/api/production-log/shifts', authenticate, lineAccess, productionRoutes.shifts);
 app.get('/api/production-log', authenticate, lineAccess, productionRoutes.log);
 app.get('/api/production-log.csv', authenticate, lineAccess, productionRoutes.csv);
+// Morning market: the 4M entries and OK checks of a shift (the production log's time panel), and comments pinned on the page.
+app.get('/api/production-log/4m', authenticate, lineAccess, (req, res) => { if (!logRoles.includes(req.user?.role)) return res.status(403).json({ error: 'The production log is for executives and managers.' }); const shift = String(req.query.shift || ''); res.json({ shift, entries: henkaten.forShift(req.line, shift), checks: henkaten.checksForShift(req.line, shift) }); });
+const commentRoutes = logComments.routes(() => db.prepare(`SELECT name FROM users WHERE active=1 AND role IN (${logRoles.map(() => '?').join(',')}) ORDER BY name`).all(...logRoles).map(r => r.name));
+app.get('/api/log-comments', authenticate, lineAccess, commentRoutes.list);
+app.get('/api/log-comments/counts', authenticate, lineAccess, commentRoutes.counts);
+app.get('/api/log-comments/people', authenticate, lineAccess, commentRoutes.people);
+app.post('/api/log-comments', authenticate, lineAccess, commentRoutes.add);
+app.post('/api/log-comments/:id/replies', authenticate, lineAccess, commentRoutes.reply);
+app.patch('/api/log-comments/:id', authenticate, lineAccess, commentRoutes.edit);
+app.post('/api/log-comments/:id/resolve', authenticate, lineAccess, commentRoutes.resolve);
+app.delete('/api/log-comments/:id', authenticate, lineAccess, commentRoutes.remove);
 // Henkaten history: list, edit and void (executives and managers). The live 4M board follows an edit of the running shift.
 const henkatenEditor = (req, res, next) => editRoles.includes(req.user?.role) ? next() : res.status(403).json({ error: 'Henkaten history is for executives and managers.' });
 function henkatenChanged(line, entry, actor) { const workspace = workspaceFor(line); if (workspace) workspace.henkatenEdited(entry, actor); else if (applyHenkatenEdit(state, entry)) commit(`Henkaten ${entry.status === 'void' ? 'voided' : 'edited'}: ${entry.category}`, actor); }
@@ -530,6 +543,7 @@ const interval = setInterval(() => {
   ticks++;
   if (mode === 'demo' && state.shift?.status === 'active') production.observe('ABB2', state.shift.id, { output: state.live.shiftActual }, { date: state.shift.date, shift: state.shift.shift, startAt: state.shift.startAt, endAt: state.shift.endAt, cycle: state.setup?.cycle, model: state.setup?.model, plan: state.setup?.plan });
   if (ticks % 3600 === 120) try { production.purge(); } catch (error) { console.error('Production log clean-up:', error.message); }
+  if (ticks % 3600 === 140) try { logComments.purge(); } catch (error) { console.error('Comment clean-up:', error.message); }
   if (mode === 'demo' && state.pendingShift && Date.parse(state.pendingShift.startAt) <= Date.now()) { activateShift(state.pendingShift, 'Demo scheduler'); commit('Scheduled demo shift activated'); }
   if (mode === 'demo' && state.shift?.status === 'active' && state.shift.endAt && Date.parse(state.shift.endAt) <= Date.now() && state.timer.status === 'idle') demoAction('end', {}, 'Demo scheduler');
   if (mode === 'demo' && state.timer.status === 'running' && state.timer.targetMinutes > 0 && Date.now() - state.timer.startedAt >= state.timer.targetMinutes * 60000) { demoAction('timer', { action: 'stop' }, 'Demo timer'); }

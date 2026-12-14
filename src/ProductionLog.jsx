@@ -1,11 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Download, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Download, MessageSquare, RefreshCw } from 'lucide-react';
 import { api, lineUrl } from './api.js';
 import { PageSkeleton } from './ui.jsx';
 import './production-log.css';
 import { modeColors, modeNames } from '../shared/modeColors.js';
 import { mergeWindows, overlapMs, liveBookings } from '../shared/plannedStops.js';
 import './planned-stops.css';
+import { ChartMarks, CommentLayer, FourMPanel, Pin, useMorningMarket } from './MorningMarket.jsx';
 
 // Production log: when each piece came out, as hourly bars and a running-total line per counter, with stops (gaps) shaded and listed.
 // Tapping an hour filters the page to that hour. Time the server received nothing is hatched grey ("No data"), never shown as a stop.
@@ -71,7 +72,7 @@ function sectionPlan(log, s, t) {
 // Scroll over the graph zooms in and out at the pointer (time axis; the pieces axis follows what is on screen), a mouse drag
 // moves along the shift while zoomed, and Reset zoom or a double-click shows the whole range again. Fully zoomed out,
 // scrolling down scrolls the page as usual.
-export function Chart({ log, shown, focus, range, height }) {
+export function Chart({ log, shown, focus, range, height, meeting }) {
   const box = useRef(null), svg = useRef(null), geo = useRef(null), drag = useRef(null), touches = useRef(new Map()), pinch = useRef(null), clipId = `chart-clip-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [width, setWidth] = useState(800), [hover, setHover] = useState(null), [view, setView] = useState(null);
   useLayoutEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(([e]) => setWidth(Math.max(300, e.contentRect.width))); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -149,7 +150,11 @@ export function Chart({ log, shown, focus, range, height }) {
   // Only the main counter's (waterjet on Sendayan, the count the summary uses): forming and waterjet trail each other by a piece, so both would overlap.
   const showSlow = range || view && x1 - x0 <= 3600000, slowKey = shown.includes(mainKey(log, shown)) ? mainKey(log, shown) : shown[0];
   const slows = !showSlow ? [] : lines.filter(l => l.key === slowKey).flatMap(l => l.slow.filter(s => s.to >= x0 && s.to <= x1).map(s => { const p = l.pts.find(q => q.at === s.to); return p ? { ...s, key: l.key, level: p.total - p.qty, a: Math.max(s.from, x0) } : null; }).filter(Boolean));
-  geo.current = { bx0, bx1, x0, x1, left: m.l, iw };
+  geo.current = { bx0, bx1, x0, x1, left: m.l, iw, top: m.t, ih, yMin, yMax };
+  // Morning market: the page asks the graph for the time and pieces under a click (comment pins, the inspected time).
+  const pointAt = (clientX, clientY) => { const el = svg.current; if (!el) return null; const g = geo.current, r = el.getBoundingClientRect(), px = clientX - r.left, py = clientY - r.top; if (px < g.left || px > g.left + g.iw || py < g.top || py > g.top + g.ih) return null; return { t: g.x0 + (px - g.left) / g.iw * (g.x1 - g.x0), v: g.yMin + (g.top + g.ih - py) / Math.max(1, g.ih) * (g.yMax - g.yMin) }; };
+  useEffect(() => { if (!meeting?.probe) return; meeting.probe.current = pointAt; return () => { if (meeting.probe.current === pointAt) meeting.probe.current = null; }; });
+  const pressed = useRef(null);
   // The wheel listener is added by hand: React's onWheel is passive, so it cannot stop the page from scrolling while zooming.
   useEffect(() => {
     const el = svg.current; if (!el) return;
@@ -202,13 +207,14 @@ export function Chart({ log, shown, focus, range, height }) {
     move(event);
   }
   function down(event) {
+    pressed.current = { x: event.clientX, y: event.clientY };
     if (event.pointerType === 'touch') { touches.current.set(event.pointerId, px(event)); try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } startTouch(); if (touches.current.size === 1) move(event); return; }
     if (view && event.pointerType === 'mouse' && event.button === 0) { drag.current = { px: event.clientX - event.currentTarget.getBoundingClientRect().left, from: x0 }; event.currentTarget.setPointerCapture(event.pointerId); return; }
     move(event);
   }
   const up = event => { if (event?.pointerType === 'touch') { touches.current.delete(event.pointerId); return startTouch(); } drag.current = null; };
   return <div className={`production-chart${view ? ' zoomed' : ''}`} ref={box}>
-    <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={event => event.pointerType === 'touch' ? touchMove(event) : move(event)} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
+    <svg ref={svg} width={width} height={h} role="img" aria-label={`${range ? 'Pieces in this hour' : 'Running total of pieces'} from ${clock(x0, false)} to ${clock(x1, false)}`} onPointerMove={event => event.pointerType === 'touch' ? touchMove(event) : move(event)} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setView(null)} onClick={event => { if (meeting?.on && event.button === 0 && pressed.current && Math.hypot(event.clientX - pressed.current.x, event.clientY - pressed.current.y) < 6) { const p = pointAt(event.clientX, event.clientY); if (p) meeting.pick(Math.round(p.t)); } }} onPointerLeave={event => { if (event.pointerType === 'mouse' && !drag.current) setHover(null); }}>
       <defs><pattern id={`${clipId}-delay`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill={modeColors.DELAY} fillOpacity=".5"/><line x1="0" y1="0" x2="0" y2="8" stroke={modeColors.DELAY} strokeWidth="4"/></pattern><pattern id="nodata-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeOpacity=".35" strokeWidth="2"/></pattern><pattern id={`${clipId}-missed`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#4f8ff7" strokeOpacity=".45" strokeWidth="4"/></pattern><clipPath id={clipId}><rect x={m.l} y={0} width={iw} height={h}/></clipPath></defs>
       {yTicks.map(v => <g key={v}><line x1={m.l} x2={m.l + iw} y1={sy(v)} y2={sy(v)} className="grid"/><text x={m.l - 8} y={sy(v) + 4} textAnchor="end" className="axis">{v}</text></g>)}
       {(edges ? [x0, x1] : xTicks).map((t, i) => <text key={t} x={sx(t)} y={h - 8} textAnchor={edges ? (i ? 'end' : 'start') : 'middle'} className="axis">{clock(t, seconds)}</text>)}
@@ -232,7 +238,9 @@ export function Chart({ log, shown, focus, range, height }) {
       {sectioned && <g className="model-strip" clipPath={`url(#${clipId})`}>{sections.map((s, i) => { const a = Math.max(s.from, x0), b = Math.min(s.to, x1); if (b <= a) return null; const w = sx(b) - sx(a), now = log.live && i === sections.length - 1, pcs = main ? valueAt(main, Math.min(s.to, bx1)) : null, text = `${s.model}${pcs != null ? ` · ${pcs} pcs` : ''}${now ? ' (now)' : ''}`;
         return <g key={'model' + s.from} className={`${i % 2 ? 'odd' : 'even'}${now ? ' now' : ''}`}><rect x={sx(a)} y={m.t + ih + 4} width={Math.max(2, w - 2)} height={20} rx={4}/>{s.parts.slice(1).filter(p => p.from > x0 && p.from < x1).map(p => <line key={p.from} x1={sx(p.from)} x2={sx(p.from)} y1={m.t + ih + 4} y2={m.t + ih + 10} className="lot-tick"/>)}{w > 48 && <text x={sx(a) + 6} y={m.t + ih + 18}>{w > text.length * 6.6 + 12 ? text : s.model}</text>}</g>; })}</g>}
       {hover && <line x1={hover.px} x2={hover.px} y1={m.t} y2={m.t + ih} className="crosshair"/>}
+      <ChartMarks meeting={meeting} sx={sx} x0={x0} x1={x1} top={m.t} bottom={m.t + ih}/>
     </svg>
+    {meeting?.on && <div className="mm-chart-pins">{[...meeting.shown, ...(meeting.draft?.anchor.kind === 'chart' ? [{ id: 'draft', anchor: meeting.draft.anchor, draft: true }] : [])].filter(c => c.anchor.kind === 'chart' && c.anchor.t >= x0 && c.anchor.t <= x1).map(c => <Pin key={c.id} thread={c.draft ? null : c} draft={c.draft} meeting={meeting} style={{ left: sx(c.anchor.t), top: Math.min(m.t + ih, Math.max(m.t, sy(c.anchor.v))) }}/>)}</div>}
     {view && <button type="button" className="btn secondary chart-reset" onClick={() => setView(null)}>Reset zoom</button>}
     {log.live && !range && upcoming && <span className={`next-rest${upcoming.kind === 'stop' ? ' next-stop' : ''}`}><i/>{upcoming.kind === 'stop' ? (upcoming.from <= Date.now() ? `${upcoming.reason} until ${clock(upcoming.to, false)}` : `Next: ${upcoming.reason} ${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`) : upcoming.from <= Date.now() ? `Rest until ${clock(upcoming.to, false)}` : `Next rest ${clock(upcoming.from, false)} – ${clock(upcoming.to, false)}`}</span>}
     {hover && <div className="production-tooltip" style={{ left: Math.min(hover.px + 12, width - 190) }}><strong>{clock(hover.t)}</strong>{hover.booking && <span className="mode-tip"><i style={{ background: '#4f8ff7' }}/>{hover.booking.missed ? 'Booked stop not taken' : 'Booked'}: {hover.booking.reason} {clock(hover.booking.from, false)} – {clock(hover.booking.to, false)}</span>}{hover.band && <span className="mode-tip"><i style={{ background: modeColors[hover.band.mode] }}/>{modeNames[hover.band.mode]} {clock(hover.band.from, false)} – {clock(hover.band.to, false)} ({minutes(Math.round((hover.band.to - hover.band.from) / 1000))})</span>}{hover.section && <span className="model-tip">{hover.section.model}{(() => { const part = [...hover.section.parts].reverse().find(p => p.from <= hover.t) || hover.section.parts[0]; return part.lot ? ` · Lot ${part.lot}` : ''; })()} · {clock(hover.section.from, false)} – {log.live && hover.section.from === sections.at(-1)?.from ? 'now' : clock(hover.section.to, false)}</span>}{hover.totals.map(([key, label, total, shift]) => <span key={key}><i style={{ background: colors[key] }}/>{label}: {total} pcs{shift != null ? ` (shift ${shift})` : ''}</span>)}{hover.plan != null && <span><i className="legend-plan-line"/>{hover.future ? 'Plan by then' : 'Plan'}: {hover.plan} pcs</span>}{hover.gap && <em className="gap-text">Stopped {minutes(hover.gap.seconds)} ({clock(hover.gap.from, false)} – {clock(hover.gap.to, false)})</em>}{hover.slow && <em className="slow-text">This piece took {dur(hover.slow.seconds)}, cycle {cycleText(hover.slow.cycle)}</em>}{hover.hole === 'before' ? <em>Shift not started yet (started {clock(started, false)})</em> : hover.hole && <em>No data received</em>}</div>}
@@ -297,11 +305,53 @@ export function openProductionLog(go, line, shift, from = null) { try { sessionS
 const takeOpen = line => { try { const v = JSON.parse(sessionStorage.getItem(openKey) || 'null'); sessionStorage.removeItem(openKey); return v?.line === line ? v : null; } catch { return null; } };
 // One glass card per shift on the chosen date: name, hours and model. Arrow keys move between them (one radio group).
 const hhmm = at => { const t = Date.parse(at); return Number.isFinite(t) ? clock(t, false) : ''; };
-function ShiftCards({ shifts, value, onChange }) {
+function ShiftCards({ shifts, value, onChange, comments = {} }) {
   const now = Date.now(), pick = (i, el) => { const s = shifts[(i + shifts.length) % shifts.length]; onChange(s.id); el?.parentElement?.children[(i + shifts.length) % shifts.length]?.focus(); };
   return <div className="shift-cards" role="radiogroup" aria-label="Shift">{shifts.map((s, i) => { const on = s.id === value, running = Date.parse(s.startAt) <= now && !(Date.parse(s.endAt) <= now), hours = [hhmm(s.startAt), running ? 'now' : hhmm(s.endAt)].filter(Boolean).join(' – ');
     return <button key={s.id} type="button" role="radio" aria-checked={on} tabIndex={on || !shifts.some(x => x.id === value) && !i ? 0 : -1} className={running ? 'running' : undefined} onClick={() => onChange(s.id)} onKeyDown={e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); pick(i + d, e.currentTarget); } }}>
-      <strong>{s.shift ? `${s.shift} shift` : s.id}{running && <em>Running</em>}</strong><small>{[hours, s.model].filter(Boolean).join(', ')}</small></button>; })}</div>;
+      <strong>{s.shift ? `${s.shift} shift` : s.id}{running && <em>Running</em>}{comments[s.id] > 0 && <span className="shift-comments" title={`${comments[s.id]} open ${comments[s.id] === 1 ? 'comment' : 'comments'}`} aria-label={`${comments[s.id]} open comments`}><MessageSquare size={13}/>{comments[s.id]}</span>}</strong><small>{[hours, s.model].filter(Boolean).join(', ')}</small></button>; })}</div>;
+}
+
+// Production date: step a day back or forward with the arrows (or the arrow keys), jump to today or yesterday, or click the
+// date for the calendar. Easier than the browser's date box, which needs a precise click on a small icon (2026-12-14).
+const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const dayLabel = d => d === today() ? 'Today' : d === addDays(today(), -1) ? 'Yesterday' : new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const monthOf = d => d.slice(0, 7), shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number), t = new Date(Date.UTC(y, mo - 1 + n, 1)); return t.toISOString().slice(0, 7); };
+// A month on a Monday-first grid; days after the latest production date cannot be picked. Opening (or changing month) staggers
+// the days in a diagonal wave. Arrow keys move a day or a week, Enter picks, Esc closes.
+function Calendar({ value, max, onPick, onClose }) {
+  const [month, setMonth] = useState(monthOf(value)), [focus, setFocus] = useState(value), [dir, setDir] = useState(''), box = useRef(null);
+  const [y, mo] = month.split('-').map(Number), first = (new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const cells = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
+  const turn = n => { setDir(n > 0 ? 'next' : 'prev'); setMonth(m => shiftMonth(m, n)); };
+  useEffect(() => { box.current?.querySelector(`[data-day="${focus}"]`)?.focus({ preventScroll: true }); }, [focus, month]);
+  useEffect(() => { const out = e => { if (!box.current?.parentElement?.contains(e.target)) onClose(false); }; window.addEventListener('pointerdown', out, true); return () => window.removeEventListener('pointerdown', out, true); }, [onClose]);
+  const key = e => { if (e.key === 'Escape') { e.preventDefault(); return onClose(true); } const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!d) return; e.preventDefault(); const next = addDays(focus, d); if (next > max) return; if (monthOf(next) !== month) turn(next > focus ? 1 : -1); setFocus(next); };
+  const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return <div className="date-calendar" ref={box} role="dialog" aria-label="Choose a production date" onKeyDown={key}>
+    <header><button type="button" className="date-cal-nav" aria-label="Previous month" onClick={() => turn(-1)}><ChevronLeft size={18}/></button><strong key={month} className={`date-cal-title ${dir}`}>{title}</strong><button type="button" className="date-cal-nav" aria-label="Next month" disabled={month >= monthOf(max)} onClick={() => turn(1)}><ChevronRight size={18}/></button></header>
+    <div className="date-cal-week" aria-hidden="true">{['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => <span key={d}>{d}</span>)}</div>
+    <div className="date-cal-grid" key={month} role="grid">{cells.map((d, i) => d ? <button key={d} type="button" data-day={d} tabIndex={d === focus ? 0 : -1} disabled={d > max} aria-pressed={d === value} aria-label={new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
+      className={`${d === value ? 'picked' : ''}${d === max ? ' today' : ''}`} style={{ '--d': Math.floor(i / 7) + i % 7 }} onClick={() => onPick(d)}>{Number(d.slice(8))}</button> : <span key={'e' + i}/>)}</div>
+  </div>;
+}
+// Production date: step a day back or forward with the arrows (or the arrow keys), jump to today or yesterday, or open the
+// calendar. The date slides in from the side it came from.
+function DatePick({ value, onChange }) {
+  const max = today(), [open, setOpen] = useState(false), main = useRef(null), last = useRef(value), dir = useRef('');
+  if (last.current !== value) { dir.current = value > last.current ? 'next' : 'prev'; last.current = value; }
+  const go = n => { const next = addDays(value, n); if (next <= max) onChange(next); };
+  const close = useCallback(refocus => { setOpen(false); if (refocus) main.current?.focus(); }, []);
+  const full = new Date(`${value}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return <div className="date-pick">
+    <div className="date-pick-row">
+      <button type="button" className="date-step" aria-label="Previous day" onClick={() => go(-1)}><ChevronLeft size={20}/></button>
+      <button type="button" ref={main} className="date-main" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(v => !v)} aria-label={`Production date ${full}. Choose a date`} onKeyDown={e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && !open) { e.preventDefault(); go(d); } }}><CalendarDays size={18}/><span key={value} className={`date-label ${dir.current}`}><strong>{dayLabel(value)}</strong><small>{full}</small></span></button>
+      <button type="button" className="date-step" aria-label="Next day" disabled={value >= max} onClick={() => go(1)}><ChevronRight size={20}/></button>
+    </div>
+    {open && <Calendar value={value} max={max} onClose={close} onPick={d => { onChange(d); close(true); }}/>}
+    <div className="date-quick">{[['Today', max], ['Yesterday', addDays(max, -1)]].map(([label, d]) => <button key={label} type="button" aria-pressed={value === d} onClick={() => onChange(d)}>{label}</button>)}</div>
+  </div>;
 }
 
 const shiftDate = id => { const m = /^(\d{4})(\d{2})(\d{2})-/.exec(id || ''); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
@@ -331,7 +381,7 @@ export function ProductionSummary({ line, shiftId, go }) {
   </section>;
 }
 
-export default function ProductionLog({ line }) {
+export default function ProductionLog({ line, user }) {
   const [opening] = useState(() => takeOpen(line));
   const [date, setDate] = useState(() => shiftDate(opening?.shift) || today()), [list, setList] = useState(null), [shift, setShift] = useState(''), [log, setLog] = useState(null), [error, setError] = useState(''), [attempt, retry] = useState(0);
   const [shown, setShown] = useState(null), [gapSort, setGapSort] = useState('time'), [pieceSort, setPieceSort] = useState('newest'), [limit, setLimit] = useState(200), [hourFrom, setHourFrom] = useState(null);
@@ -340,6 +390,10 @@ export default function ProductionLog({ line }) {
   // While the shift is running, fetch again every 20 s without blanking the page, so a stop shows up as it happens. The chosen hour stays.
   useEffect(() => { if (!log?.live) return; const timer = setInterval(() => api(`/production-log?shift=${encodeURIComponent(shift)}`).then(setLog).catch(() => {}), 20000); return () => clearInterval(timer); }, [log?.live, shift, line]);
   const [focus, setFocus] = useState(''), chartRef = useRef(null), hourRef = useRef(null);
+  // Morning market: comments and the 4M at a time (MorningMarket.jsx), always on (2026-12-14: no switch; this page is for managers and executives only).
+  const meeting = useMorningMarket({ on: !!log, line, shift, log, user }), [commentCounts, setCommentCounts] = useState({});
+  const shiftIds = list?.shifts.map(s => s.id).join(',') || '';
+  useEffect(() => { let off = false; if (!shiftIds) return setCommentCounts({}); api(`/log-comments/counts?shifts=${encodeURIComponent(shiftIds)}`).then(c => !off && setCommentCounts(c)).catch(() => {}); return () => { off = true; }; }, [shiftIds, line, meeting.threads]);
   const hours = log?.hours || [], hourIndex = hours.findIndex(h => h.from === hourFrom), hour = hourIndex >= 0 ? hours[hourIndex] : null;
   const inHour = at => !hour || at >= hour.from && (at < hour.to || hour === hours.at(-1) && at <= hour.to);
   const pieces = useMemo(() => {
@@ -376,44 +430,46 @@ export default function ProductionLog({ line }) {
     const sections = modelSections(log, from, to); if (sections.length) return Math.round(sections.reduce((sum, sec) => sum + sectionPlan(log, sec, Math.min(sec.to, to)), 0));
     return (log.hours || []).some(h => (h.inProgress ? h.target : h.plan) > 0) ? Math.round(planAt(log.hours, to)) : null; }, [log]);
   const made = log && main && log.counters[main] ? log.counters[main].total : null;
-  return <div className="production-log"><div className="page-intro"><div><h1>Production log</h1><p>When each piece came out on {line}. Tap an hour to see its full log.</p></div>
+  return <div className={`production-log${meeting.on ? ' meeting' : ''}`} ref={meeting.root} onContextMenu={meeting.contextMenu}><div className="page-intro" data-anchor="header"><div><h1>Production log</h1><p>When each piece came out on {line}. Tap an hour to see its full log. Right-click anywhere to comment.</p></div>
     <div className="production-actions">{log && <a className="btn secondary" href={lineUrl(`/production-log.csv?shift=${encodeURIComponent(shift)}`, line)} download><Download size={17}/>CSV</a>}<button className="btn secondary" onClick={() => retry(v => v + 1)}><RefreshCw size={17}/>Refresh</button></div></div>
-    <div className="panel shift-history-filters"><label className="field"><span>Production date</span><input type="date" value={date} max={today()} onChange={e => e.target.value && setDate(e.target.value)}/></label>
-      {list?.shifts.length > 0 && <div className="field shift-cards-field"><span>Shift</span><ShiftCards shifts={list.shifts} value={shift} onChange={setShift}/></div>}
+    <div className="panel shift-history-filters" data-anchor="shifts"><div className="field date-field"><span>Production date</span><DatePick value={date} onChange={setDate}/></div>
+      {list?.shifts.length > 0 && <div className="field shift-cards-field"><span>Shift</span><ShiftCards shifts={list.shifts} value={shift} onChange={setShift} comments={commentCounts}/></div>}
       {keys.length > 1 && <div className="field"><span>Counters</span><div className="production-counters" role="group" aria-label="Counters shown">{keys.map(key => <button key={key} type="button" aria-pressed={shown?.includes(key)} onClick={() => toggle(key)}><i style={{ background: colors[key] }}/>{log.counters[key].label}</button>)}</div></div>}</div>
     {error && <div className="notice" role="alert">{error}</div>}
     {list?.manual && !list.shifts.length && <p className="hint shift-history-empty">Not available. {line} has no sensor, so piece times are not recorded.</p>}
     {list && !list.manual && !list.shifts.length && <p className="hint shift-history-empty">No production recorded for {line} on this date.</p>}
     {(!list || shift && !log) && !error && <PageSkeleton variant="table" label="Loading production log"/>}
     {log && shown && <>
-      <div className="production-stats"><div className={`panel production-last ${halted ? 'halted' : ''}`} role="status"><span>{halted && <AlertTriangle size={16}/>}{log.live ? halted ? 'Stopped' : 'Running' : 'Shift ended'}</span><strong>{last ? clock(last, false) : '—'}</strong><small>{!last ? 'No piece yet' : log.live ? `Last piece ${ago(idle)}` : 'Last piece of the shift'}</small></div>{log.started && (() => { const late = Math.round((log.started.at - Date.parse(log.shift.startAt)) / 60000); return <div className={`panel production-started${late > 5 ? ' late' : ''}`}><span>Shift started</span><strong>{clock(log.started.at, false)}</strong><small>{late > 0 ? `${late} min after ${clock(Date.parse(log.shift.startAt), false)}` : 'On time'}{log.started.by ? ` · by ${log.started.by}` : ''}</small></div>; })()}{keys.filter(k => shown.includes(k)).map(key => <div className="panel" key={key}><span><i style={{ background: colors[key] }}/>{log.counters[key].label}</span><strong>{log.counters[key].total}</strong><small>pcs{log.live ? ' so far' : ''}</small></div>)}
+      <div className="production-stats" data-anchor="stats"><div className={`panel production-last ${halted ? 'halted' : ''}`} role="status"><span>{halted && <AlertTriangle size={16}/>}{log.live ? halted ? 'Stopped' : 'Running' : 'Shift ended'}</span><strong>{last ? clock(last, false) : '—'}</strong><small>{!last ? 'No piece yet' : log.live ? `Last piece ${ago(idle)}` : 'Last piece of the shift'}</small></div>{log.started && (() => { const late = Math.round((log.started.at - Date.parse(log.shift.startAt)) / 60000); return <div className={`panel production-started${late > 5 ? ' late' : ''}`}><span>Shift started</span><strong>{clock(log.started.at, false)}</strong><small>{late > 0 ? `${late} min after ${clock(Date.parse(log.shift.startAt), false)}` : 'On time'}{log.started.by ? ` · by ${log.started.by}` : ''}</small></div>; })()}{keys.filter(k => shown.includes(k)).map(key => <div className="panel" key={key}><span><i style={{ background: colors[key] }}/>{log.counters[key].label}</span><strong>{log.counters[key].total}</strong><small>pcs{log.live ? ' so far' : ''}</small></div>)}
         {planNow != null && <div className="panel production-plan"><span><i className="legend-plan-line"/>Plan so far</span><strong>{planNow}</strong><small>{made == null ? 'pcs' : made === planNow ? 'pcs · on plan' : made > planNow ? `pcs · ${made - planNow} ahead` : <b>{`pcs · ${planNow - made} behind`}</b>}</small></div>}
         <div className="panel"><span>Stops</span><strong>{allGaps.length}</strong><small>{allGaps.length ? `${minutes(stopped)} in total` : 'none'}</small></div>
         <div className="panel"><span>Longest stop</span><strong>{longest ? minutes(longest.seconds) : '—'}</strong><small>{longest ? `from ${clock(longest.from, false)}` : 'none'}</small></div></div>
-      {hours.length > 0 && <section className="panel production-chart-panel"><header><div><h2>Output per hour</h2><p className="hint">Tap an hour to see its full log below.</p></div><BarLegend log={log} shown={shown}/></header>
+      {hours.length > 0 && <section className="panel production-chart-panel" data-anchor="hours"><header><div><h2>Output per hour</h2><p className="hint">Tap an hour to see its full log below.</p></div><BarLegend log={log} shown={shown}/></header>
         <HourBars log={log} shown={shown} selected={hourFrom} pick={pickHour}/>
         {catchupTotal > 0 && <p className="hint hour-catchup">+{catchupTotal} pcs were counted while no data was received, so they are not in any hour.</p>}</section>}
-      {hour && <section className="panel hour-header" ref={hourRef}><div><span className="hint">Hour</span><h2>{hourLabel(hour)}{hour.inProgress && <span className="badge amber">In progress</span>}</h2>
+      {hour && <section className="panel hour-header" ref={hourRef} data-anchor="hour"><div><span className="hint">Hour</span><h2>{hourLabel(hour)}{hour.inProgress && <span className="badge amber">In progress</span>}</h2>
           {hour.noData ? <p>No data was received in this hour.</p> : (() => { const count = hour.counts[main] || 0, plan = !hour.inProgress ? hour.plan : null; return <>
             <p className="hour-result"><strong>{count}</strong>{plan != null ? ` of ${plan} pcs` : ' pcs'}{plan != null && count < plan && <span className={`hour-gap${count < plan * 0.85 ? ' far' : ''}`}>{count - plan}</span>}</p>
             {!hour.noData && hourCycle > 0 && <p className={`hour-slow${hourSlow.length ? ' some' : ''}`}>{hourSlow.length ? `${hourSlow.length} of ${hour.counts[main] || 0} pieces took longer than the ${cycleText(hourCycle)} cycle time. The slowest took ${dur(Math.max(...hourSlow.map(s => s.seconds)))}.` : `Every piece was within the ${cycleText(hourCycle)} cycle time.`}</p>}
             {(hour.inProgress && hour.target || hour.piActual != null && hour.piActual !== (hour.counts.output ?? hour.piActual)) && <p className="hint">{hour.inProgress && hour.target ? `Target ${hour.target} for a full hour. ` : ''}{hour.piActual != null && hour.piActual !== (hour.counts.output ?? hour.piActual) ? `The Pi recorded ${hour.piActual} for this hour.` : ''}</p>}</>; })()}</div>
         <div className="hour-nav"><button className="btn secondary" aria-label="Previous hour" disabled={hourIndex <= 0} onClick={() => pickHour(hours[hourIndex - 1].from)}><ChevronLeft size={18}/></button><button className="btn secondary" aria-label="Next hour" disabled={hourIndex >= hours.length - 1} onClick={() => pickHour(hours[hourIndex + 1].from)}><ChevronRight size={18}/></button><button className="btn primary" onClick={backToShift}><ArrowLeft size={17}/>Back to whole shift</button></div></section>}
-      <section className="panel production-chart-panel" ref={chartRef}><header><h2>{hour ? 'Pieces in this hour' : 'Production log'}</h2><div className="production-legend">{shown.length > 1 && shown.map(key => <span key={key}><i style={{ background: colors[key] }}/>{log.counters[key].label}</span>)}{(log.hours?.some(h => (h.inProgress ? h.target : h.plan) > 0) || !hour && log.models?.length > 0) && <span><i className="legend-plan-line"/>{!hour && log.models?.length > 0 ? 'Plan (per model)' : 'Plan'}</span>}{hour && <span><i className="legend-slow"/>Slower than cycle</span>}<span><i className="legend-gap"/>Stopped</span><span><i className="legend-nodata"/>No data</span></div></header><Chart key={hour ? hour.from : 'shift'} log={log} shown={shown} focus={focus} range={hour && { from: hour.from, to: hour.to }}/></section>
-      <section className="panel production-table"><header><div><h2>Stops {hour ? 'in this hour' : ''} ({gaps.length})</h2><p className="hint">A stop is {minutes(stopLimit)} or more with no piece{log.shift.cycle ? ` (3 × the ${log.shift.cycle} min cycle time)` : ''}. Tap a stop to see it on the chart.</p></div><div className="production-sort" role="group" aria-label="Sort stops">{[['time', 'By time'], ['longest', 'Longest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${gapSort === v ? 'primary' : 'secondary'}`} onClick={() => setGapSort(v)}>{l}</button>)}</div></header>
+      <section className="panel production-chart-panel" ref={chartRef} data-anchor="chart"><header><h2>{hour ? 'Pieces in this hour' : 'Production log'}</h2><div className="production-legend">{shown.length > 1 && shown.map(key => <span key={key}><i style={{ background: colors[key] }}/>{log.counters[key].label}</span>)}{(log.hours?.some(h => (h.inProgress ? h.target : h.plan) > 0) || !hour && log.models?.length > 0) && <span><i className="legend-plan-line"/>{!hour && log.models?.length > 0 ? 'Plan (per model)' : 'Plan'}</span>}{hour && <span><i className="legend-slow"/>Slower than cycle</span>}<span><i className="legend-gap"/>Stopped</span><span><i className="legend-nodata"/>No data</span></div></header><Chart key={hour ? hour.from : 'shift'} log={log} shown={shown} focus={focus} range={hour && { from: hour.from, to: hour.to }} meeting={meeting.on ? meeting : null}/></section>
+      {meeting.on && <FourMPanel meeting={meeting} log={log}/>}
+      <section className="panel production-table" data-anchor="stops"><header><div><h2>Stops {hour ? 'in this hour' : ''} ({gaps.length})</h2><p className="hint">A stop is {minutes(stopLimit)} or more with no piece{log.shift.cycle ? ` (3 × the ${log.shift.cycle} min cycle time)` : ''}. Tap a stop to see it on the chart.</p></div><div className="production-sort" role="group" aria-label="Sort stops">{[['time', 'By time'], ['longest', 'Longest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${gapSort === v ? 'primary' : 'secondary'}`} onClick={() => setGapSort(v)}>{l}</button>)}</div></header>
         {gaps.length ? <div className="table-wrap"><table><thead><tr><th>From</th><th>To</th><th>Stopped</th>{keys.length > 1 && <th>Counter</th>}<th>Ended by</th></tr></thead><tbody>{gaps.map(g => { const from = hour ? Math.max(g.from, hour.from) : g.from, to = hour ? Math.min(g.to, hour.to) : g.to; return <tr key={g.counter + g.from} tabIndex={0} className={`clickable ${focus === g.counter + g.from ? 'focused' : ''}`} onClick={() => showStop(g)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showStop(g); } }}>
           <td>{clock(from)}{from > g.from && <small className="continues">continues from {clock(g.from, false)}</small>}</td><td>{clock(to)}{to < g.to && <small className="continues">continues to {clock(g.to, false)}</small>}</td><td><strong>{minutes(Math.round((to - from) / 1000))}</strong></td>{keys.length > 1 && <td>{log.counters[g.counter].label}</td>}<td>{to < g.to ? '—' : ends[g.until] || g.until}</td></tr>; })}</tbody></table></div> : <p className="hint">No stops {hour ? 'in this hour' : 'longer than the limit'}.</p>}</section>
-      <section className="panel production-table"><header><div><h2>State log {hour ? 'in this hour' : ''} ({states.length})</h2><p className="hint">When the line's mode started, ended and what it changed to. Rest, planned stop and model change do not count against the plan.</p></div></header>
+      <section className="panel production-table" data-anchor="states"><header><div><h2>State log {hour ? 'in this hour' : ''} ({states.length})</h2><p className="hint">When the line's mode started, ended and what it changed to. Rest, planned stop and model change do not count against the plan.</p></div></header>
         {states.length ? <div className="table-wrap"><table><thead><tr><th>From</th><th>To</th><th>How long</th><th>State</th><th>Changed to</th></tr></thead><tbody>{states.map(s => { const from = hour ? Math.max(s.from, hour.from) : s.from, to = hour ? Math.min(s.to, hour.to) : s.to; return <tr key={s.from + s.mode}>
           <td>{clock(from)}{from > s.from && <small className="continues">continues from {clock(s.from, false)}</small>}</td><td>{s.then === 'now' && to === s.to ? 'Now' : clock(to)}{to < s.to && <small className="continues">continues to {clock(s.to, false)}</small>}</td><td><strong>{minutes(Math.max(0, Math.round((to - from) / 1000)))}</strong></td><td><StateChip mode={s.mode}/></td><td>{to < s.to ? '—' : s.then === 'now' ? 'Still in this state' : s.then === 'no data' ? 'No data after this' : <StateChip mode={s.then}/>}</td></tr>; })}</tbody></table></div> : <p className="hint">No state recorded {hour ? 'in this hour' : 'for this shift'}.</p>}</section>
-      {hour && <section className="panel production-table"><header><h2>Downtime and rejects in this hour</h2></header>
+      {hour && <section className="panel production-table" data-anchor="hour-records"><header><h2>Downtime and rejects in this hour</h2></header>
         {hourDowntime.length + hourRejects.length === 0 ? <p className="hint">Nothing logged against this hour.</p> : <>
           {hourDowntime.length > 0 && <div className="table-wrap"><table><thead><tr><th>Logged</th><th>Downtime</th><th>Reason</th><th>Minutes</th><th>Action</th></tr></thead><tbody>{hourDowntime.map(d => <tr key={d.id || d.at}><td>{Number.isFinite(d.at) ? clock(d.at, false) : '—'}</td><td>{d.category}</td><td className="wrap">{d.reason || '—'}</td><td><strong>{d.minutes}</strong></td><td className="wrap">{d.action || '—'}</td></tr>)}</tbody></table></div>}
           {hourRejects.length > 0 && <div className="table-wrap"><table><thead><tr><th>Logged</th><th>Reject code</th><th>Slab</th><th>Return roll</th><th>NG</th><th>Loft</th></tr></thead><tbody>{hourRejects.map(r => <tr key={r.id || r.at}><td>{Number.isFinite(r.at) ? clock(r.at, false) : '—'}</td><td>{r.code || '—'}</td><td>{r.slab}</td><td>{r.returnRoll}</td><td>{r.ng}</td><td>{r.loft}</td></tr>)}</tbody></table></div>}
         </>}</section>}
-      <section className="panel production-table"><header><h2>{hour ? `Pieces in this hour (${counted} pcs)` : `Every piece (${pieces.filter(p => p.qty > 0).reduce((s, p) => s + p.qty, 0)} pcs)`}</h2><div className="production-sort" role="group" aria-label="Sort pieces">{[['newest', 'Newest first'], ['oldest', 'Oldest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${pieceSort === v ? 'primary' : 'secondary'}`} onClick={() => setPieceSort(v)}>{l}</button>)}</div></header>
+      <section className="panel production-table" data-anchor="pieces"><header><h2>{hour ? `Pieces in this hour (${counted} pcs)` : `Every piece (${pieces.filter(p => p.qty > 0).reduce((s, p) => s + p.qty, 0)} pcs)`}</h2><div className="production-sort" role="group" aria-label="Sort pieces">{[['newest', 'Newest first'], ['oldest', 'Oldest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${pieceSort === v ? 'primary' : 'secondary'}`} onClick={() => setPieceSort(v)}>{l}</button>)}</div></header>
         {pieces.length ? <div className="table-wrap"><table><thead><tr><th>Time</th>{keys.length > 1 && <th>Counter</th>}<th>Pieces</th><th>Total</th><th>Since last piece</th></tr></thead><tbody>{pieces.slice(0, limit).map(p => <tr key={p.key + p.at + p.total} className={p.since > limitFor(p.cycle ?? log.shift.cycle, log.gapRule) ? 'late' : ''} title={p.since > limitFor(p.cycle ?? log.shift.cycle, log.gapRule) ? 'Longer than a stop' : undefined}><td>{clock(p.at)}</td>{keys.length > 1 && <td>{p.label}</td>}<td>{p.qty > 0 ? `+${p.qty}` : p.qty}</td><td>{p.total}</td>{(() => { const cycle = Number(p.cycle ?? log.shift.cycle), over = cycle > 0 && p.since != null ? p.since - Math.round(cycle * 60) : 0; return <td className={over > 0 ? 'slow' : ''}>{p.catchup ? 'Counted while no data was received' : p.qty < 0 ? 'Count corrected' : p.since == null ? '—' : over > 0 ? `${dur(p.since)} (+${dur(over)})` : dur(p.since)}</td>; })()}</tr>)}</tbody></table></div> : <p className="hint">No pieces {hour ? 'in this hour' : 'yet'}.</p>}
         {pieces.length > limit && <button className="btn secondary production-more" onClick={() => setLimit(v => v + 500)}>Show more ({pieces.length - limit} left)</button>}</section>
     </>}
+    {meeting.on && <CommentLayer meeting={meeting} deps={[hourFrom, log, shown]}/>}
   </div>;
 }

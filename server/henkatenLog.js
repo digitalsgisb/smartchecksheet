@@ -33,7 +33,9 @@ export function createHenkatenLog({ db }) {
   db.exec(`CREATE TABLE IF NOT EXISTS henkaten_entries (id TEXT PRIMARY KEY, line TEXT NOT NULL, shift_id TEXT, category TEXT NOT NULL, issue TEXT NOT NULL, action TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, resolved_at TEXT, resolved_by TEXT, edited_at TEXT, edited_by TEXT, void_reason TEXT);
     CREATE INDEX IF NOT EXISTS henkaten_entries_line_created ON henkaten_entries(line, created_at);
     CREATE TABLE IF NOT EXISTS henkaten_edits (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS henkaten_edits_entry ON henkaten_edits(entry_id, at);`);
+    CREATE INDEX IF NOT EXISTS henkaten_edits_entry ON henkaten_edits(entry_id, at);
+    CREATE TABLE IF NOT EXISTS henkaten_checks (id TEXT PRIMARY KEY, line TEXT NOT NULL, shift_id TEXT, category TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT '');
+    CREATE INDEX IF NOT EXISTS henkaten_checks_shift ON henkaten_checks(line, shift_id, at);`);
   const upsert = (update) => db.prepare(`INSERT INTO henkaten_entries(id,line,shift_id,category,issue,action,status,actor,created_at,resolved_at,resolved_by,edited_at,edited_by,void_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO ${update ? 'UPDATE SET category=excluded.category, issue=excluded.issue, action=excluded.action, status=excluded.status, resolved_at=excluded.resolved_at, resolved_by=excluded.resolved_by, edited_at=excluded.edited_at, edited_by=excluded.edited_by, void_reason=excluded.void_reason WHERE henkaten_entries.edited_at IS NULL OR excluded.edited_at IS NOT NULL' : 'NOTHING'}`);
   const save = (statement, line, shiftId, i) => statement.run(String(i.id), line, shiftId || null, String(i.category || ''), String(i.issue || ''), String(i.action || ''), String(i.status || 'pending'), String(i.actor || ''), String(i.createdAt || new Date().toISOString()), i.resolvedAt || null, i.resolvedBy || null, i.editedAt || null, i.editedBy || null, i.voidReason || null);
@@ -48,10 +50,13 @@ export function createHenkatenLog({ db }) {
     } catch (error) { db.exec('ROLLBACK'); console.error('Henkaten history import:', error.message); }
   }
   const write = upsert(true), seen = new Map();
-  // Called whenever a workspace saves its state: the current shift's entries are copied as they are.
-  function sync(line, shiftId, issues = []) {
-    const key = JSON.stringify(issues); if (seen.get(line) === key) return; seen.set(line, key);
+  // Called whenever a workspace saves its state: the current shift's entries are copied as they are. cards: the 4M board;
+  // each "OK" check (checkedAt, since 2026-12-14) is kept too, so the production log can say a category was OK at a time.
+  const check = db.prepare('INSERT OR IGNORE INTO henkaten_checks(id,line,shift_id,category,at,actor,action) VALUES(?,?,?,?,?,?,?)');
+  function sync(line, shiftId, issues = [], cards = {}) {
+    const key = JSON.stringify([issues, cards]); if (seen.get(line) === key) return; seen.set(line, key);
     for (const i of issues) if (i?.id) save(write, line, shiftId, i);
+    for (const [category, c] of Object.entries(cards || {})) if (categories.includes(category) && c?.checkedAt) check.run(`${line}|${category}|${c.checkedAt}`, line, shiftId || null, category, String(c.checkedAt), String(c.checkedBy || ''), String(c.action || ''));
   }
   const get = id => row(db.prepare('SELECT * FROM henkaten_entries WHERE id=?').get(String(id)));
   function list(line, from, to) {
@@ -89,5 +94,6 @@ export function createHenkatenLog({ db }) {
   }
   // All saved entries of one shift (used to correct report downloads).
   const forShift = (line, shiftId) => db.prepare('SELECT * FROM henkaten_entries WHERE line=? AND shift_id=?').all(line, shiftId).map(row);
-  return { sync, list, edit, void: voidEntry, get, forShift };
+  const checksForShift = (line, shiftId) => db.prepare('SELECT category, at, actor, action FROM henkaten_checks WHERE line=? AND shift_id=? ORDER BY at').all(line, shiftId).map(r => ({ ...r }));
+  return { sync, list, edit, void: voidEntry, get, forShift, checksForShift };
 }

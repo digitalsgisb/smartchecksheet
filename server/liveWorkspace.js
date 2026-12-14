@@ -73,7 +73,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
     restSentAt = Date.now(); restSentId = id;
     broker.publish('checksheet/rest_schedule', JSON.stringify({ line_code: line, shift_id: state.shift.id, schedule_id: id, windows: windows.map(w => ({ start_ms: w.from, end_ms: w.to })) }), { qos: 1, retain: false }, error => { if (error) restSentAt = 0; });
   }
-  function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(line, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues); } catch (error) { console.error('Henkaten history:', error.message); } }
+  function persist() { db.prepare('INSERT INTO state(line,value) VALUES(?,?) ON CONFLICT(line) DO UPDATE SET value=excluded.value').run(line, JSON.stringify(state)); try { henkaten?.sync(line, state.shift?.id, state.issues, state.henkaten); } catch (error) { console.error('Henkaten history:', error.message); } }
   function snapshot() {
     return { ...state, line, mode, rests: currentRests(), bookings: currentBookings(), modelChangeMinutes: changeMinutes(), connected: telemetryFresh(), machineConnected: telemetryFresh(), serverTime: Date.now(), oeeUrl: config.oeeUrl || '', models: config.models, modelsFromSheet: modelsFromSheet(), people: roster() || { supervisors: [], leaders: [], operators: [], quality: [] },
       reports: db.prepare('SELECT id, shift_id AS shiftId, created_at AS createdAt FROM reports WHERE line=? ORDER BY created_at DESC LIMIT 100').all(line),
@@ -91,7 +91,7 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   }
   function resolveCategory(category, action, actor) {
     for (const item of state.issues) if (item.category === category && item.status === 'pending') { item.status = 'resolved'; item.action = action; item.resolvedAt = new Date().toISOString(); item.resolvedBy = actor; }
-    state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action };
+    state.henkaten[category] = { ...state.henkaten[category], status: 'OK', issue: '', action, checkedAt: new Date().toISOString(), checkedBy: actor };
   }
   function createReport(actor) {
     if (!state.shift) throw new Error('A shift is required before generating a report.');
