@@ -190,12 +190,18 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     // Planned time: the planned states and the booked planned stops up to now, overlaps counted once.
     let booked = []; try { booked = (bookings(shiftId) || []).filter(b => !b.cancelledAt); } catch (error) { console.error('Planned stops:', error.message); }
     result.bookings = booked;
-    const plannedStates = modes.filter(s => plannedModes.includes(s.mode)), bookedSoFar = booked.filter(b => b.from < end).map(b => ({ mode: 'PLANNED STOP', from: b.from, to: Math.min(b.to, end), booked: true }));
-    result.planned = !bookedSoFar.length ? plannedStates : mergeWindows([...plannedStates, ...bookedSoFar]).map(([from, to]) => { const first = [...plannedStates, ...bookedSoFar].filter(s => s.from >= from && s.from < to).sort((x, y) => x.from - y.from)[0]; return { mode: first?.mode || 'PLANNED STOP', from, to }; });
+    // All the shift's clock rests: drawn under a no-data stretch, so a rest the Pi went quiet in still reads as rest time.
+    let restPlan = []; try { restPlan = rests(info) || []; } catch (error) { console.error('Rest times:', error.message); }
+    result.restPlan = restPlan.map(w => ({ from: w.from, to: w.to }));
+    // The part of a clock rest with no data still counts as rest, so the plan stays flat (the Pi rests by itself on the clock).
+    const uncovered = (a, b) => coverage.reduce((parts, c) => parts.flatMap(([p, q]) => c.to <= p || c.from >= q ? [[p, q]] : [[p, c.from], [c.to, q]].filter(([x, y]) => y - x > 1000)), b > a ? [[a, b]] : []);
+    const quietRests = restPlan.flatMap(w => uncovered(Math.max(w.from, coverage[0]?.from ?? end), Math.min(w.to, end))).map(([from, to]) => ({ mode: 'REST', from, to, quiet: true }));
+    const plannedStates = modes.filter(s => plannedModes.includes(s.mode)), bookedSoFar = booked.filter(b => b.from < end).map(b => ({ mode: 'PLANNED STOP', from: b.from, to: Math.min(b.to, end), booked: true })), extra = [...bookedSoFar, ...quietRests];
+    result.planned = !extra.length ? plannedStates : mergeWindows([...plannedStates, ...extra]).map(([from, to]) => { const first = [...plannedStates, ...extra].filter(s => s.from >= from && s.from < to).sort((x, y) => x.from - y.from)[0]; return { mode: first?.mode || 'PLANNED STOP', from, to }; });
     result.gaps.sort((a, b) => a.from - b.from || a.counter.localeCompare(b.counter));
     if (records) Object.assign(result, hourBuckets(result, records, now()));
     // Rests still to come in the running shift, drawn faint so everyone sees when the next one is.
-    result.rests = live ? (rests(info) || []).filter(w => w.to > now()) : [];
+    result.rests = live ? restPlan.filter(w => w.to > now()) : [];
     return result;
   }
   // 2026-11-25 08:01:00 (Malaysia time) sorts correctly as text and opens as a date in Excel.

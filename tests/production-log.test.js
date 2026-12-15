@@ -152,3 +152,24 @@ test('rows kept by the planned-stops table (8481753) are carried into the state 
   createProductionLog({ db });
   assert.deepEqual(db.prepare('SELECT mode FROM production_modes').all().map(r => r.mode), ['REST']);
 });
+
+test('the shift\'s clock rests come with every log, so a rest the Pi went quiet in still shows as rest', () => {
+  const { log, run, set } = setup();
+  run('08:00:00', '08:05:00', []); set(at('09:00:00'));
+  const rests = () => [{ from: at('08:02:00'), to: at('08:30:00'), label: 'Rest' }];
+  const result = log.shiftLog('ABB7', '20261125-Day-MF', null, rests);
+  assert.equal(result.live, false);
+  assert.deepEqual(result.restPlan, [{ from: at('08:02:00'), to: at('08:30:00') }]);
+  assert.deepEqual(result.rests, []);
+  assert.deepEqual(log.shiftLog('ABB7', '20261125-Day-MF', null, () => { throw new Error('bad'); }).restPlan, []);
+});
+
+test('a clock rest with no data still keeps the plan flat; the covered part counts once, as the recorded rest', () => {
+  const { log, set } = setup();
+  const send = (from, to, mode) => { for (let t = at(from); t <= at(to); t += 1000) { set(t); log.observe('ABB7', '20261125-Day-MF', { output: 0 }, { date: '2026-11-25', shift: 'Day', cycle: 2, mode }); } };
+  send('11:55:00', '11:59:59', 'NORMAL'); send('12:00:00', '12:05:00', 'REST'); send('12:51:00', '13:00:00', 'NORMAL'); set(at('14:00:00'));
+  const result = log.shiftLog('ABB7', '20261125-Day-MF', null, () => [{ from: at('12:00:00'), to: at('12:50:00') }]);
+  assert.deepEqual(result.planned.map(p => [p.mode, p.from, p.to]), [['REST', at('12:00:00'), at('12:50:00')]]);
+  // No rest times: only the recorded rest.
+  assert.deepEqual(log.shiftLog('ABB7', '20261125-Day-MF').planned.map(p => [p.mode, p.from, p.to]), [['REST', at('12:00:00'), at('12:05:00')]]);
+});

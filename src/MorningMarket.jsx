@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clock3, Crosshair, Eye, EyeOff, MessageSquarePlus, MoreHorizontal, RotateCcw } from 'lucide-react';
+import { Check, Clock3, Crosshair, Eye, EyeOff, GitBranch, MessageSquarePlus, MoreHorizontal, Package, RotateCcw, Users, Wrench } from 'lucide-react';
+// The same 4M icons as the 4M Board.
+const fourMIcons = { man: Users, machine: Wrench, material: Package, method: GitBranch };
 import { api } from './api.js';
 import { modeColors, modeNames } from '../shared/modeColors.js';
 import { fourMAt, fourMCategories, fourMEvents, eventsNear } from '../shared/fourMAt.js';
@@ -189,8 +191,8 @@ export function FourMPanel({ meeting, log }) {
       <div><span>Downtime that hour</span>{downtime.length ? downtime.map(d => <b key={d.id || d.at} className="mm-wrap">{d.minutes} min · {d.reason || d.category}</b>) : <b className="muted">None logged</b>}</div>
       <div><span>Rejects that hour</span>{rejects.length ? <b>{rejects.reduce((s, r) => s + r.ng + r.loft + r.slab + r.returnRoll, 0)} pcs{rejects[0].code ? ` · ${rejects[0].code}` : ''}</b> : <b className="muted">None logged</b>}</div>
     </div>
-    <div className="mm-cards">{fourMCategories.map(([key, label]) => { const c = cards[key]; return <article key={key} className={`mm-4m ${c.status === 'NG' ? 'ng' : 'ok'}`}>
-      <header><h3>{label}</h3><b>{c.status === 'NG' ? 'NG' : 'OK'}</b></header>
+    <div className="mm-cards">{fourMCategories.map(([key, label]) => { const c = cards[key], Icon = fourMIcons[key]; return <article key={key} className={`mm-4m ${c.status === 'NG' ? 'ng' : 'ok'}`}>
+      <header><h3>{Icon && <span className="mm-4m-icon"><Icon size={16} aria-hidden="true"/></span>}{label}</h3><b>{c.status === 'NG' ? 'NG' : 'OK'}</b></header>
       {c.status === 'NG' && c.open.map(e => <div key={e.id} className="mm-4m-issue"><p>{e.issue}</p><small>Raised {clock(Date.parse(e.createdAt))} by {e.actor || 'someone'}, open {span(Math.round((t - Date.parse(e.createdAt)) / 1000))}</small></div>)}
       {c.status === 'OK' && <small>Checked {clock(c.since)}{c.check.actor ? ` by ${c.check.actor}` : ''}{c.check.action ? `: ${c.check.action}` : ''}</small>}
       {c.status === 'NONE' && <small>No problem raised.</small>}

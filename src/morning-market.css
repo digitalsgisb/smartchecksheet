@@ -112,6 +112,9 @@
 .mm-4m { display:flex; flex-direction:column; gap:8px; min-height:112px; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--surface-2); }
 .mm-4m > header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .mm-4m h3 { font-size:var(--text-l); }
+.mm-4m > header h3 { display:flex; align-items:center; gap:8px; }
+.mm-4m-icon { display:grid; place-items:center; width:28px; height:28px; border-radius:8px; flex:0 0 auto; background:var(--ok); color:#000; }
+.mm-4m.ng .mm-4m-icon { background:var(--danger); color:#000; }
 .mm-4m > header b { flex:0 0 auto; white-space:nowrap; padding:2px 10px; border-radius:var(--radius-pill); font-size:var(--text-xs); background:var(--surface-3); color:var(--text-2); }
 .mm-4m.ng { border-color:var(--danger); background:var(--danger-soft); }
 .mm-4m.ng > header b { background:var(--danger); color:#000; }
