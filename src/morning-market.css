@@ -115,6 +115,7 @@
 .mm-4m > header b { flex:0 0 auto; white-space:nowrap; padding:2px 10px; border-radius:var(--radius-pill); font-size:var(--text-xs); background:var(--surface-3); color:var(--text-2); }
 .mm-4m.ng { border-color:var(--danger); background:var(--danger-soft); }
 .mm-4m.ng > header b { background:var(--danger); color:#000; }
+.mm-4m.ok { border-color:var(--ok-ring); background:var(--ok-soft); }
 .mm-4m.ok > header b { background:var(--ok); color:#000; }
 .mm-4m small { color:var(--text-2); font-size:var(--text-xs); line-height:1.4; }
 .mm-4m-issue p { margin:0 0 2px; font-weight:650; overflow-wrap:anywhere; }

@@ -180,7 +180,6 @@ export function FourMPanel({ meeting, log }) {
   const state = (log.modes || []).find(s => s.from <= t && s.to >= t), hour = (log.hours || []).find(h => h.from <= t && t < h.to) || (log.hours || []).find(h => h.from <= t && t <= h.to);
   const main = log.counters.waterjet ? 'waterjet' : log.counters.output ? 'output' : Object.keys(log.counters)[0];
   const downtime = hour ? (log.downtime || []).filter(d => d.hour === hour.hour) : [], rejects = hour ? (log.rejects || []).filter(r => r.hour === hour.hour) : [];
-  const anyCheck = meeting.fourM.checks.length > 0;
   return <section className="panel mm-fourm" data-anchor="fourm" aria-labelledby="mm-fourm-title">
     <header><div><h2 id="mm-fourm-title"><Clock3 size={20}/>At {clock(t, true)}</h2><p className="hint">{meeting.cursor == null ? (log.live ? 'Now. Click a time on the graph to look back.' : 'End of the shift. Click a time on the graph to look back.') : 'The line and the 4M at the time you clicked.'}</p></div>
       {meeting.cursor != null && <button type="button" className="btn secondary mm-ui" onClick={() => meeting.setCursor(null)}><RotateCcw size={16}/>{log.live ? 'Back to now' : 'Back to shift end'}</button>}</header>
@@ -190,11 +189,11 @@ export function FourMPanel({ meeting, log }) {
       <div><span>Downtime that hour</span>{downtime.length ? downtime.map(d => <b key={d.id || d.at} className="mm-wrap">{d.minutes} min · {d.reason || d.category}</b>) : <b className="muted">None logged</b>}</div>
       <div><span>Rejects that hour</span>{rejects.length ? <b>{rejects.reduce((s, r) => s + r.ng + r.loft + r.slab + r.returnRoll, 0)} pcs{rejects[0].code ? ` · ${rejects[0].code}` : ''}</b> : <b className="muted">None logged</b>}</div>
     </div>
-    <div className="mm-cards">{fourMCategories.map(([key, label]) => { const c = cards[key]; return <article key={key} className={`mm-4m ${c.status.toLowerCase()}`}>
-      <header><h3>{label}</h3><b>{c.status === 'NG' ? 'NG' : c.status === 'OK' ? 'OK' : 'No problem'}</b></header>
+    <div className="mm-cards">{fourMCategories.map(([key, label]) => { const c = cards[key]; return <article key={key} className={`mm-4m ${c.status === 'NG' ? 'ng' : 'ok'}`}>
+      <header><h3>{label}</h3><b>{c.status === 'NG' ? 'NG' : 'OK'}</b></header>
       {c.status === 'NG' && c.open.map(e => <div key={e.id} className="mm-4m-issue"><p>{e.issue}</p><small>Raised {clock(Date.parse(e.createdAt))} by {e.actor || 'someone'}, open {span(Math.round((t - Date.parse(e.createdAt)) / 1000))}</small></div>)}
       {c.status === 'OK' && <small>Checked {clock(c.since)}{c.check.actor ? ` by ${c.check.actor}` : ''}{c.check.action ? `: ${c.check.action}` : ''}</small>}
-      {c.status === 'NONE' && <small>{anyCheck ? 'Not checked yet at this time.' : 'Nothing raised.'}</small>}
+      {c.status === 'NONE' && <small>No problem raised.</small>}
     </article>; })}</div>
     <div className="mm-events"><h3>4M changes within 30 min</h3>{near.length ? <ol>{near.map((e, i) => <li key={i} className={`mm-ev ${e.kind}`}><time>{clock(e.at)}</time><span className="mm-ev-kind">{mark[e.kind]}</span><span className="mm-ev-cat">{fourMCategories.find(([k]) => k === e.category)?.[1] || e.category}</span><span className="mm-ev-text">{e.text || '—'}{e.actor ? <small> · {e.actor}</small> : null}</span></li>)}</ol> : <p className="hint">No 4M change between {clock(t - 1800000)} and {clock(t + 1800000)}.</p>}</div>
   </section>;
