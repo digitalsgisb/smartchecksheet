@@ -230,3 +230,12 @@
 .date-cal-grid button:disabled{color:var(--line-strong);cursor:default}
 .date-cal-grid button:focus-visible,.date-cal-nav:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 @media (prefers-reduced-motion:reduce){.date-step,.date-main,.date-quick button,.date-label,.date-calendar,.date-cal-title,.date-cal-nav,.date-cal-grid button{animation:none;transition:none}}
+/* Checksheet on the production log: the shift's PRS sheet, read-only, for presenting. */
+.production-checksheet{padding:18px;margin-bottom:16px}
+.production-checksheet header{margin-bottom:12px}
+.production-checksheet h2{font-size:18px;margin:0}
+.production-checksheet-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.production-checksheet-counts div{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:10px}
+.production-checksheet-counts span{color:var(--text-2);font-size:13px}
+.production-checksheet-counts strong{font-size:26px;line-height:1.2;color:var(--text)}
+.production-checksheet-counts small{color:var(--text-3)}

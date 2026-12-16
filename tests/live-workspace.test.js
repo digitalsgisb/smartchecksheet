@@ -229,8 +229,12 @@ test('live payload carries OEE and machine times, and each shift keeps one OEE r
     const first = abb3.workspace.snapshot().live;
     assert.equal(first.status, 'Fill shift');
     assert.equal(first.timers.run, 9000); assert.equal(first.timers.delay, 300);
-    assert.equal(first.oee.availability, 0.9); assert.equal(first.oee.quality, 0.95); assert.equal(first.hourTarget, 24);
+    assert.equal(first.oee.availability, 0.9); assert.equal(first.oee.quality, 1, 'the Pi\'s NG-only total_reject is not used'); assert.equal(first.hourTarget, 24);
     assert.equal(abb3.workspace.snapshot().oeeHistory.length, 1, 'the first payload of a shift is saved at once');
+    // Rejects come from the checksheet records: NG + loft pieces, never slab or return roll metres.
+    abb3.workspace.ingest(event('ABB3', 'reject-1', 'reject.recorded', { ng_quantity: 2, loft_quantity: 1, slab_quantity: 5 }));
+    abb3.broker.message('smartchecksheet/live', live('ABB3', times));
+    assert.equal(abb3.workspace.snapshot().live.oee.quality, 0.95); assert.equal(abb3.workspace.snapshot().live.totalReject, 3);
     // Within the minute only the snapshot moves; the shift's final payload is flushed when Python leaves the shift.
     abb3.broker.message('smartchecksheet/live', live('ABB3', { ...times, product_count: 70, total_product_count: 70 }));
     assert.equal(abb3.workspace.snapshot().oeeHistory[0].output, 60);
@@ -241,6 +245,24 @@ test('live payload carries OEE and machine times, and each shift keeps one OEE r
     assert.deepEqual(abb2.workspace.snapshot().oeeHistory, [], 'history stays on its own line');
     abb3.workspace.close(); abb2.workspace.close();
   } finally { db.close(); }
+});
+
+test('OEE is the running model\'s: a model change starts availability, performance and quality again', t => {
+  const db = openStore(':memory:'); t.after(() => db.close());
+  const { broker, workspace } = make(db, 'ABB7'); t.after(() => workspace.close());
+  const times = { total_machine_time: 3600, total_rest_time: 0, planned_stop_time: 0, model_change_time: 0, downtime: 1800, real_operating_time: 1800, standard_cycle_time: 1, product_count: 30, total_product_count: 30 };
+  broker.message('smartchecksheet/live', live('ABB7', times));
+  workspace.ingest(event('ABB7', 'reject-old', 'reject.recorded', { ng_quantity: 3 }));
+  broker.message('smartchecksheet/live', live('ABB7', times));
+  assert.equal(workspace.snapshot().live.oee.availability, 0.5); assert.equal(workspace.snapshot().live.oee.quality, 0.9);
+  // New model: the Pi's model count and real operating time start at 0; shift timers carry on.
+  broker.message('smartchecksheet/live', live('ABB7', { ...times, model: 'Next model', product_count: 0, real_operating_time: 0, model_change_time: 600, total_machine_time: 4200 }));
+  broker.message('smartchecksheet/live', live('ABB7', { ...times, model: 'Next model', product_count: 10, total_product_count: 40, real_operating_time: 600, model_change_time: 600, total_machine_time: 4800 }));
+  const next = workspace.snapshot().live;
+  assert.equal(next.oee.availability, 1, 'downtime of the old model does not count against the new one');
+  assert.equal(next.oee.performance, 1); assert.equal(next.oee.quality, 1, 'the old model\'s rejects stay with it');
+  assert.equal(next.totalReject, 3, 'the shift total still shows every reject');
+  assert.equal(next.modelReject, 0);
 });
 
 test('SDY1 waterjet and forming totals reach the live state; older Pi programs leave them empty', t => {

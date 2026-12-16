@@ -394,7 +394,9 @@ app.put('/api/model-change-times', authenticate, modelChangeTimes.routes.save);
 // Production log (executives and managers): piece times per counter, gaps, CSV. Manual lines have no sensor.
 // Hourly view records: the running shift from the line's state, a finished shift from its newest saved report.
 function productionRecords(line, shiftId) {
-  const pick = s => s?.shift?.id === shiftId ? { hourly: s.hourly || [], downtime: s.downtime || [], rejects: s.rejects || [] } : null;
+  // checksheet: the shift's PRS sheet as the checksheet shows it (the running hour too), so the production log can present it.
+  const pick = s => s?.shift?.id === shiftId ? { hourly: s.hourly || [], downtime: s.downtime || [], rejects: s.rejects || [],
+    checksheet: { line, shift: s.shift, setup: s.setup || null, live: { slot: s.live?.slot, plan: s.live?.plan || 0, actual: s.live?.actual || 0, shiftActual: s.live?.shiftActual || 0 }, hourly: s.hourly || [], downtime: s.downtime || [], rejects: s.rejects || [], verification: s.verification || [] } } : null;
   const workspace = workspaceFor(line), current = pick(workspace ? workspace.snapshot() : mode === 'demo' && line === 'ABB2' ? state : null);
   if (current) return current;
   const report = db.prepare('SELECT snapshot FROM reports WHERE shift_id=? AND line IN (?,?) ORDER BY created_at DESC LIMIT 1').get(shiftId, line, 'manual:' + line);

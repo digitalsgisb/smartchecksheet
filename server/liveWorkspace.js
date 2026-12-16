@@ -34,18 +34,30 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
   }
   // Last live payload of the running shift, saved to shift_oee at most once a minute and once more when the shift changes
   // (Python resets its timers at shift end, so the final row comes from the cached payload, not the next one).
+  // oeeLast keeps the OEE worked out with it ({ p, k, rejects }): at a shift change the records are already the new shift's.
   let oeeLast = null, oeeSavedAt = 0;
   const broadcast = () => onChange(line);
+  // OEE is the running model's: a model change starts a new book (the Pi's product_count and real operating time start again),
+  // so the shift timers less where they stood when the model started, and the model's own rejects. Rejects are the checksheet's
+  // NG + loft pieces, the count the checksheet and production log show (the Pi's total_reject is NG only).
+  const rejectPieces = rows => rows.reduce((sum, r) => sum + (Number(r.ng) || 0) + (Number(r.loft) || 0), 0);
+  function modelOee(p) {
+    const shiftRejects = (state.rejects || []).filter(r => r.shiftId === p.shift_id), base = state.modelBase?.shiftId === p.shift_id && state.modelBase.timers || null;
+    const less = (key, field) => Math.max(0, (Number(p[key]) || 0) - (base ? Number(base[field]) || 0 : 0));
+    const modelRejects = base ? shiftRejects.filter(r => Date.parse(r.createdAt) > base.at) : shiftRejects;
+    const k = oeeFromLive({ ...p, total_machine_time: less('total_machine_time', 'machine'), total_rest_time: less('total_rest_time', 'rest'), planned_stop_time: less('planned_stop_time', 'plannedStop'), model_change_time: less('model_change_time', 'modelChange'), downtime: less('downtime', 'downtime'), total_reject: rejectPieces(modelRejects) });
+    return { k, rejects: rejectPieces(shiftRejects), modelRejects: rejectPieces(modelRejects) };
+  }
   function saveOee(force) {
     if (!oeeLast || !force && Date.now() - oeeSavedAt < 60000) return;
-    const p = oeeLast, k = oeeFromLive(p); oeeSavedAt = Date.now();
+    const { p, k, rejects } = oeeLast; oeeSavedAt = Date.now();
     db.prepare('INSERT INTO shift_oee VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(line,shift_id) DO UPDATE SET updated_at=excluded.updated_at, model=excluded.model, oee=excluded.oee, availability=excluded.availability, performance=excluded.performance, quality=excluded.quality, product_count=excluded.product_count, total_product_count=excluded.total_product_count, total_reject=excluded.total_reject, timers=excluded.timers')
-      .run(line, p.shift_id, new Date().toISOString(), p.model || null, k.oee, k.availability, k.performance, k.quality, Number(p.product_count) || 0, Number(p.total_product_count) || 0, Number(p.total_reject) || 0, JSON.stringify(timersFromLive(p)));
+      .run(line, p.shift_id, new Date().toISOString(), p.model || null, k.oee, k.availability, k.performance, k.quality, Number(p.product_count) || 0, Number(p.total_product_count) || 0, rejects, JSON.stringify(timersFromLive(p)));
   }
-  function trackOee(p) {
+  function trackOee(p, figures) {
     const running = p.shift_id && p.shift_id !== 'NO PROD';
-    if (oeeLast && oeeLast.shift_id !== p.shift_id) { saveOee(true); oeeLast = null; }
-    if (running) { oeeLast = p; saveOee(false); }
+    if (oeeLast && oeeLast.p.shift_id !== p.shift_id) { saveOee(true); oeeLast = null; }
+    if (running) { oeeLast = { p, ...figures }; saveOee(false); }
   }
   const telemetryFresh = () => mqttConnected && Date.now() - lastTelemetry < 8000;
   // Fixed rest times: the running shift's windows go to the Pi on checksheet/rest_schedule and the Pi rests by its own clock.
@@ -246,12 +258,17 @@ export function createLiveWorkspace({ db, config, onChange = () => {}, mqttConne
           // Per-model forming and waterjet (OEE board): the shift totals less where they stood when this model started.
           // The Pi's product_count is the model's own waterjet count; at first sight of a model it also gives forming's start.
           const own = Number(p.product_count) || 0, counts = Number.isFinite(p.forming_output) || Number.isFinite(p.waterjet_output);
-          if (counts && (!state.modelBase || state.modelBase.shiftId !== p.shift_id || state.modelBase.model !== p.model)) state.modelBase = { shiftId: p.shift_id, model: p.model, forming: Math.max(0, (Number(p.forming_output) || 0) - own) };
-          const modelCounts = counts ? { modelForming: Number.isFinite(p.forming_output) ? Math.max(0, p.forming_output - state.modelBase.forming) : null, modelWaterjet: Number.isFinite(p.waterjet_output) ? own : null } : {};
+          if (p.shift_id && p.shift_id !== 'NO PROD' && (!state.modelBase || state.modelBase.shiftId !== p.shift_id || state.modelBase.model !== p.model)) {
+            // OEE timers start again only at a model change seen here. A model first seen mid-run (after a restart) keeps the shift's timers.
+            const changed = state.modelBase?.shiftId === p.shift_id && !['-', 'PENDING', 'UNKNOWN', 'NO PROD', ''].includes(String(state.modelBase.model || '').toUpperCase());
+            state.modelBase = { shiftId: p.shift_id, model: p.model, forming: Math.max(0, (Number(p.forming_output) || 0) - own), timers: changed ? { at: Date.now(), machine: Number(p.total_machine_time) || 0, rest: Number(p.total_rest_time) || 0, plannedStop: Number(p.planned_stop_time) || 0, modelChange: Number(p.model_change_time) || 0, downtime: Number(p.downtime) || 0 } : null };
+          }
+          const modelCounts = counts ? { modelForming: Number.isFinite(p.forming_output) ? Math.max(0, p.forming_output - (state.modelBase?.forming || 0)) : null, modelWaterjet: Number.isFinite(p.waterjet_output) ? own : null } : {};
+          const figures = modelOee(p);
           if (p.shift_id === 'NO PROD' && state.shift?.status === 'ended') state.live = { ...state.live, status: 'Shift ended', timestamp: new Date().toISOString() };
           else state.live = { actual: p.hourly_output || 0, modelActual: p.product_count || 0, shiftActual: p.total_product_count || 0, plan: p.live_plan || 0, cycle: p.current_cycle_time || 0, mode: p.current_mode, status: machineStatusNames[p.machine_status] || 'Waiting', slot: p.hour_slot, timestamp: new Date().toISOString(),
-            statusCode: Number.isInteger(p.machine_status) ? p.machine_status : null, waterjet: Number.isFinite(p.waterjet_output) ? p.waterjet_output : null, forming: Number.isFinite(p.forming_output) ? p.forming_output : null, standardCycle: Number(p.standard_cycle_time) || 0, hourTarget: Number(p.hourly_plan) || 0, ...modelCounts, totalReject: Number(p.total_reject) || 0, timers: timersFromLive(p), oee: oeeFromLive(p) };
-          trackOee(p);
+            statusCode: Number.isInteger(p.machine_status) ? p.machine_status : null, waterjet: Number.isFinite(p.waterjet_output) ? p.waterjet_output : null, forming: Number.isFinite(p.forming_output) ? p.forming_output : null, standardCycle: Number(p.standard_cycle_time) || 0, hourTarget: Number(p.hourly_plan) || 0, ...modelCounts, totalReject: figures.rejects, modelReject: figures.modelRejects, timers: timersFromLive(p), oee: figures.k };
+          trackOee(p, figures);
           if (state.shift?.status === 'active' && p.shift_id === state.shift.id) {
             const now = Date.now(); state.bookingGaps = trackBookingGap(state.bookingGaps || [], { bookings: currentBookings(), now, last: gapSeenAt, covered: plannedModes.includes(p.current_mode) }); gapSeenAt = now;
             // The running part of the hour: from the top of the hour, or the last part the Pi closed in it (model/lot change).

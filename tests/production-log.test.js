@@ -94,10 +94,10 @@ test('hourly buckets follow the clock, count timed pieces only and match the Pi 
     rejects: [{ id: 'r1', createdAt: new Date(t('09:10:00')).toISOString(), slot: '9.00-10.00', code: 'N1', ng: 2, slab: 1 }] };
   const { hours, downtime, rejects, catchup } = hourBuckets(log, records, t('11:00:00'));
   assert.deepEqual(hours.map(h => [h.hour, h.counts.output, h.plan, h.piActual, h.noData, h.partData, h.downtimeMinutes, h.rejectCount]),
-    [[8, 2, 55, 30, false, false, 12, 0], [9, 0, null, null, false, true, 0, 3], [10, 1, null, null, false, true, 0, 0]]);
+    [[8, 2, 55, 30, false, false, 12, 0], [9, 0, null, null, false, true, 0, 2], [10, 1, null, null, false, true, 0, 0]]);
   assert.deepEqual([hours[2].from, hours[2].to], [t('10:00:00'), t('10:15:00')], 'the last hour ends where the data ends');
   assert.deepEqual(catchup, { output: 40 }, 'pieces counted during an outage belong to no hour');
-  assert.deepEqual([downtime[0].hour, rejects[0].total], [8, 3], 'downtime goes to the slot the Pi stamped, not the time it was logged');
+  assert.deepEqual([downtime[0].hour, rejects[0].total], [8, 2], 'downtime goes to the slot the Pi stamped, not the time it was logged; slab metres are not reject pieces');
 });
 
 test('the running hour shows the full-hour target and an hour with no data is marked', () => {

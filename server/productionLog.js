@@ -41,7 +41,8 @@ export function hourBuckets(log, records = {}, at = Date.now()) {
   const start = Math.min(...[Date.parse(log.shift.startAt), log.coverage[0]?.from, ...series.map(([, c]) => c.ticks[0]?.at)].filter(Number.isFinite));
   const end = log.live ? at : Math.max(log.coverage.at(-1)?.to || 0, lastTick);
   const downtime = (records.downtime || []).map(d => ({ id: d.id, at: Date.parse(d.createdAt), hour: slotHour(d.slot, Date.parse(d.createdAt)), category: d.category || '', reason: d.reason || '', minutes: num(d.duration), action: d.action || '' }));
-  const rejects = (records.rejects || []).map(r => ({ id: r.id, at: Date.parse(r.createdAt), hour: slotHour(r.slot, Date.parse(r.createdAt)), code: r.code || '', slab: num(r.slab), returnRoll: num(r.returnRoll), ng: num(r.ng), loft: num(r.loft) })).map(r => ({ ...r, total: r.slab + r.returnRoll + r.ng + r.loft }));
+  const rejects = (records.rejects || []).map(r => ({ id: r.id, at: Date.parse(r.createdAt), hour: slotHour(r.slot, Date.parse(r.createdAt)), code: r.code || '', slab: num(r.slab), returnRoll: num(r.returnRoll), ng: num(r.ng), loft: num(r.loft) })).map(r => ({ ...r, total: r.ng + r.loft }));
+  // Reject pieces are NG + loft, as on the checksheet and OEE. Slab and return roll are metres of material, kept apart.
   const catchup = Object.fromEntries(series.map(([key, c]) => [key, c.ticks.filter(t => t.catchup).reduce((sum, t) => sum + t.qty, 0)]).filter(([, n]) => n));
   const hours = [];
   for (let h = Math.floor(start / hourMs) * hourMs; Number.isFinite(start) && h < end; h += hourMs) {
@@ -200,6 +201,7 @@ export function createProductionLog({ db, now = () => Date.now() }) {
     result.planned = !extra.length ? plannedStates : mergeWindows([...plannedStates, ...extra]).map(([from, to]) => { const first = [...plannedStates, ...extra].filter(s => s.from >= from && s.from < to).sort((x, y) => x.from - y.from)[0]; return { mode: first?.mode || 'PLANNED STOP', from, to }; });
     result.gaps.sort((a, b) => a.from - b.from || a.counter.localeCompare(b.counter));
     if (records) Object.assign(result, hourBuckets(result, records, now()));
+    if (records?.checksheet) result.checksheet = records.checksheet;
     // Rests still to come in the running shift, drawn faint so everyone sees when the next one is.
     result.rests = live ? restPlan.filter(w => w.to > now()) : [];
     return result;

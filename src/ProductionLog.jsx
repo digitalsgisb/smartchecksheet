@@ -7,6 +7,7 @@ import { modeColors, modeNames } from '../shared/modeColors.js';
 import { mergeWindows, overlapMs, liveBookings } from '../shared/plannedStops.js';
 import './planned-stops.css';
 import { ChartMarks, CommentLayer, FourMPanel, Pin, useMorningMarket } from './MorningMarket.jsx';
+import PrsSheet from './PrsSheet.jsx';
 
 // Production log: when each piece came out, as hourly bars and a running-total line per counter, with stops (gaps) shaded and listed.
 // Tapping an hour filters the page to that hour. Time the server received nothing is hatched grey ("No data"), never shown as a stop.
@@ -304,6 +305,16 @@ function BarLegend({ log, shown }) {
 
 // The Overview opens the log on one shift and hour; the choice travels in sessionStorage (same tab, read once).
 const openKey = 'production-log-open';
+// The shift's checksheet (PRS sheet) as the line keeps it, read-only, so an executive can present it from this page.
+// Same numbers as the checksheet: shift output is the machine's shift count, rejects are NG + loft pieces.
+function ShiftChecksheet({ sheet }) {
+  const active = sheet.shift?.status === 'active', rows = [...sheet.hourly, ...(active && sheet.setup ? [{ id: 'live', slot: sheet.live.slot, model: sheet.setup.model, lot: sheet.setup.lot, plan: sheet.live.plan, actual: sheet.live.actual, restMinutes: '—', live: true }] : [])];
+  const rejects = sheet.rejects.reduce((n, r) => n + (Number(r.ng) || 0) + (Number(r.loft) || 0), 0), downtime = sheet.downtime.reduce((n, r) => n + (Number(r.duration) || 0), 0);
+  return <section className="panel production-checksheet" data-anchor="checksheet"><header><div><h2>Checksheet</h2><p className="hint">{active ? 'Live: the running hour updates every 20 s.' : 'As recorded for this shift.'}</p></div></header>
+    <div className="production-checksheet-counts"><div><span>Shift output</span><strong>{sheet.live.shiftActual}</strong><small>pcs</small></div><div><span>Rejects (NG + loft)</span><strong>{rejects}</strong><small>pcs</small></div><div><span>Downtime logged</span><strong>{downtime}</strong><small>min</small></div></div>
+    <PrsSheet state={sheet} rows={rows} manage={false} tv={false}/></section>;
+}
+
 export function openProductionLog(go, line, shift, from = null) { try { sessionStorage.setItem(openKey, JSON.stringify({ line, shift, from })); } catch { /* the page still opens on today */ } go('production-log'); }
 const takeOpen = line => { try { const v = JSON.parse(sessionStorage.getItem(openKey) || 'null'); sessionStorage.removeItem(openKey); return v?.line === line ? v : null; } catch { return null; } };
 // One glass card per shift on the chosen date: name, hours and model. Arrow keys move between them (one radio group).
@@ -458,6 +469,7 @@ export default function ProductionLog({ line, user }) {
         <div className="hour-nav"><button className="btn secondary" aria-label="Previous hour" disabled={hourIndex <= 0} onClick={() => pickHour(hours[hourIndex - 1].from)}><ChevronLeft size={18}/></button><button className="btn secondary" aria-label="Next hour" disabled={hourIndex >= hours.length - 1} onClick={() => pickHour(hours[hourIndex + 1].from)}><ChevronRight size={18}/></button><button className="btn primary" onClick={backToShift}><ArrowLeft size={17}/>Back to whole shift</button></div></section>}
       <section className="panel production-chart-panel" ref={chartRef} data-anchor="chart"><header><h2>{hour ? 'Pieces in this hour' : 'Production log'}</h2><div className="production-legend">{shown.length > 1 && shown.map(key => <span key={key}><i style={{ background: colors[key] }}/>{log.counters[key].label}</span>)}{(log.hours?.some(h => (h.inProgress ? h.target : h.plan) > 0) || !hour && log.models?.length > 0) && <span><i className="legend-plan-line"/>{!hour && log.models?.length > 0 ? 'Plan (per model)' : 'Plan'}</span>}{hour && <span><i className="legend-slow"/>Slower than cycle</span>}<span><i className="legend-gap"/>Stopped</span><span><i className="legend-nodata"/>No data</span></div></header><Chart key={hour ? hour.from : 'shift'} log={log} shown={shown} focus={focus} range={hour && { from: hour.from, to: hour.to }} meeting={meeting.on ? meeting : null}/></section>
       {meeting.on && <FourMPanel meeting={meeting} log={log}/>}
+      {!hour && log.checksheet && <ShiftChecksheet sheet={log.checksheet}/>}
       <section className="panel production-table" data-anchor="stops"><header><div><h2>Stops {hour ? 'in this hour' : ''} ({gaps.length})</h2><p className="hint">A stop is {minutes(stopLimit)} or more with no piece{log.shift.cycle ? ` (3 × the ${log.shift.cycle} min cycle time)` : ''}. Tap a stop to see it on the chart.</p></div><div className="production-sort" role="group" aria-label="Sort stops">{[['time', 'By time'], ['longest', 'Longest first']].map(([v, l]) => <button key={v} type="button" className={`btn ${gapSort === v ? 'primary' : 'secondary'}`} onClick={() => setGapSort(v)}>{l}</button>)}</div></header>
         {gaps.length ? <div className="table-wrap"><table><thead><tr><th>From</th><th>To</th><th>Stopped</th>{keys.length > 1 && <th>Counter</th>}<th>Ended by</th></tr></thead><tbody>{gaps.map(g => { const from = hour ? Math.max(g.from, hour.from) : g.from, to = hour ? Math.min(g.to, hour.to) : g.to; return <tr key={g.counter + g.from} tabIndex={0} className={`clickable ${focus === g.counter + g.from ? 'focused' : ''}`} onClick={() => showStop(g)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showStop(g); } }}>
           <td>{clock(from)}{from > g.from && <small className="continues">continues from {clock(g.from, false)}</small>}</td><td>{clock(to)}{to < g.to && <small className="continues">continues to {clock(g.to, false)}</small>}</td><td><strong>{minutes(Math.round((to - from) / 1000))}</strong></td>{keys.length > 1 && <td>{log.counters[g.counter].label}</td>}<td>{to < g.to ? '—' : ends[g.until] || g.until}</td></tr>; })}</tbody></table></div> : <p className="hint">No stops {hour ? 'in this hour' : 'longer than the limit'}.</p>}</section>
